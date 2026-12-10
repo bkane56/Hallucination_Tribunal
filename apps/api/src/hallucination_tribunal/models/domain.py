@@ -148,6 +148,17 @@ class EvidenceCatalog(BaseModel):
 
 
 class RetrievalTrace(BaseModel):
+    """Provenance for one retrieval attempt.
+
+    Count semantics (orchestrator-owned; RetrievalService does not expose
+    internal vector/BM25 pool sizes):
+    - ``candidate_count``: number of ``RetrievedSource`` rows returned by
+      ``RetrievalService.retrieve`` before orchestrator scope filtering.
+    - ``retained_count``: number of those rows accepted after authorized
+      ``document_ids`` filtering and catalog conflict rejection.
+    - ``source_ids``: chunk IDs of the retained (accepted) evidence only.
+    """
+
     stage: EvidenceOrigin
     query: str
     method: str

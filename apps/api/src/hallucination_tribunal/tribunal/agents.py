@@ -8,16 +8,25 @@ from pydantic import ValidationError
 
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.core.providers.ollama_llm import get_llm_provider
+from hallucination_tribunal.constants.tribunal import (
+    WARNING_UNKNOWN_CHUNK_ID,
+    WARNING_UNKNOWN_CLAIM_ID,
+)
 from hallucination_tribunal.models.domain import (
     Citation,
     Claim,
     JudgeVerdict,
     ProsecutorObjection,
     RetrievedSource,
+    ValidationWarning,
     Verdict,
     WitnessAnswer,
 )
-from hallucination_tribunal.tribunal.prompts import format_context, load_prompt
+from hallucination_tribunal.tribunal.prompts import (
+    format_context,
+    format_prosecutor_context,
+    load_prompt,
+)
 
 logger = get_logger(__name__)
 
@@ -104,11 +113,35 @@ async def generate_objections(
     claims: list[Claim],
     witness: WitnessAnswer,
     sources: list[RetrievedSource],
+    *,
+    prosecutor_sources: list[RetrievedSource] | None = None,
+    allowed_chunk_ids: set[str] | None = None,
+    collect_warnings: list[ValidationWarning] | None = None,
 ) -> list[ProsecutorObjection]:
+    """Generate Prosecutor objections.
+
+    When ``prosecutor_sources`` is provided (independent retrieval), evidence is
+    labeled by origin. Unknown claim/chunk IDs are dropped with warnings rather
+    than silently remapped into fabricated support.
+    """
     if not claims:
         return []
 
-    context = format_context(sources)
+    if prosecutor_sources is not None:
+        context = format_prosecutor_context(
+            witness_sources=sources,
+            prosecutor_sources=prosecutor_sources,
+        )
+        evidence_chunk_ids = {
+            src.chunk_id for src in [*sources, *prosecutor_sources]
+        }
+    else:
+        context = format_context(sources)
+        evidence_chunk_ids = {src.chunk_id for src in sources}
+
+    if allowed_chunk_ids is not None:
+        evidence_chunk_ids = set(allowed_chunk_ids)
+
     claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
     user_content = (
         f"Witness Answer:\n{witness.answer_text}\n\n"
@@ -116,20 +149,100 @@ async def generate_objections(
         f"Retrieved Evidence:\n{context}"
     )
     schema = load_prompt("prosecutor")["output_schema"]
-    data = await _call_llm_with_retry("prosecutor", user_content, schema)
+    independent = prosecutor_sources is not None or allowed_chunk_ids is not None
+    try:
+        data = await _call_llm_with_retry("prosecutor", user_content, schema)
+    except (json.JSONDecodeError, ValidationError, KeyError, TypeError, ValueError) as exc:
+        if not independent:
+            raise
+        logger.warning("prosecutor_llm_failed", error=str(exc))
+        if collect_warnings is not None:
+            collect_warnings.append(
+                ValidationWarning(
+                    code="PROSECUTOR_LLM_FAILED",
+                    message=f"Prosecutor LLM failed after retry: {exc}",
+                )
+            )
+        return []
 
+    claim_ids = {c.claim_id for c in claims}
     objections: list[ProsecutorObjection] = []
     default_claim_id = claims[0].claim_id
+
     for item in data.get("objections") or []:
+        if independent and not isinstance(item, dict):
+            if collect_warnings is not None:
+                collect_warnings.append(
+                    ValidationWarning(
+                        code="PROSECUTOR_MALFORMED_OBJECTION",
+                        message="Skipped non-object prosecutor objection entry",
+                    )
+                )
+            continue
+
+        if not isinstance(item, dict):
+            continue
+
+        claim_id = item.get("claim_id") or ""
+        if independent:
+            if claim_id not in claim_ids:
+                if collect_warnings is not None:
+                    collect_warnings.append(
+                        ValidationWarning(
+                            code=WARNING_UNKNOWN_CLAIM_ID,
+                            message=(
+                                f"Dropped objection with unknown claim_id={claim_id!r}"
+                            ),
+                            claim_id=claim_id or None,
+                        )
+                    )
+                continue
+            raw_sources = item.get("contradicted_by_sources")
+            if raw_sources is None:
+                filtered_sources: list[Any] = []
+            elif not isinstance(raw_sources, list):
+                filtered_sources = []
+                if collect_warnings is not None:
+                    collect_warnings.append(
+                        ValidationWarning(
+                            code="PROSECUTOR_MALFORMED_OBJECTION",
+                            message="contradicted_by_sources was not a list; coerced to []",
+                            claim_id=claim_id,
+                        )
+                    )
+            else:
+                filtered_sources = []
+                for source_id in raw_sources:
+                    if not isinstance(source_id, str):
+                        continue
+                    if source_id in evidence_chunk_ids:
+                        filtered_sources.append(source_id)
+                    elif collect_warnings is not None:
+                        collect_warnings.append(
+                            ValidationWarning(
+                                code=WARNING_UNKNOWN_CHUNK_ID,
+                                message=(
+                                    "Dropped contradicted_by_sources entry not present "
+                                    f"in authorized evidence: {source_id!r}"
+                                ),
+                                claim_id=claim_id,
+                                chunk_id=source_id,
+                            )
+                        )
+        else:
+            # V1 path: preserve legacy claim_id fallback and source coercion.
+            claim_id = claim_id or default_claim_id
+            filtered_sources = item.get("contradicted_by_sources")
+
         objections.append(
             ProsecutorObjection.model_validate(
                 {
                     "objection_id": str(uuid4()),
-                    "claim_id": item.get("claim_id") or default_claim_id,
+                    "claim_id": claim_id,
                     "objection_type": item.get("objection_type", "unsupported"),
                     "explanation": item.get("explanation", ""),
                     "missing_evidence": item.get("missing_evidence"),
-                    "contradicted_by_sources": item.get("contradicted_by_sources"),
+                    "contradicted_by_sources": filtered_sources,
                 }
             )
         )

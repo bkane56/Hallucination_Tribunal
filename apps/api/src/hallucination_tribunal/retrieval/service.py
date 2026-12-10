@@ -1,9 +1,11 @@
 """Retrieval service with vector and hybrid search."""
 
 import asyncio
+from typing import Literal
 
 from rank_bm25 import BM25Okapi
 
+from hallucination_tribunal.constants.tribunal import MAX_FINAL_K
 from hallucination_tribunal.core.config import get_settings
 from hallucination_tribunal.core.db import get_database
 from hallucination_tribunal.core.logging import get_logger
@@ -12,6 +14,8 @@ from hallucination_tribunal.core.providers.local_embedding import get_embedding_
 from hallucination_tribunal.models.domain import Chunk, RetrievedSource
 
 logger = get_logger(__name__)
+
+RetrievalMethod = Literal["vector", "hybrid"]
 
 
 def reciprocal_rank_fusion(
@@ -37,14 +41,51 @@ class RetrievalService:
         question: str,
         top_k: int | None = None,
         document_ids: list[str] | None = None,
+        *,
+        method: RetrievalMethod | None = None,
+        final_k: int | None = None,
+        candidate_k_per_branch: int | None = None,
     ) -> list[RetrievedSource]:
-        top_k = top_k or self.settings.top_k_default
-        mode = self.settings.retrieval_mode
+        """Retrieve sources. Optional overrides leave default behavior unchanged when omitted.
+
+        When ``final_k`` / ``method`` / ``candidate_k_per_branch`` are omitted, V1
+        ``top_k`` semantics are preserved (no ``MAX_FINAL_K`` clamp). The clamp
+        applies only when an explicit ``final_k`` override is supplied.
+        """
+        overrides_requested = (
+            final_k is not None
+            or method is not None
+            or candidate_k_per_branch is not None
+        )
+        if final_k is not None:
+            resolved_final_k = max(1, min(int(final_k), MAX_FINAL_K))
+        elif top_k is not None:
+            resolved_final_k = int(top_k)
+            if overrides_requested:
+                resolved_final_k = max(1, min(resolved_final_k, MAX_FINAL_K))
+        else:
+            resolved_final_k = self.settings.top_k_default
+
+        mode: RetrievalMethod = method or self.settings.retrieval_mode
+        # Preserve V1 hybrid sizing (final_k * 2) unless an explicit override is provided.
+        resolved_candidate_k = (
+            int(candidate_k_per_branch)
+            if candidate_k_per_branch is not None
+            else resolved_final_k * 2
+        )
+        resolved_candidate_k = max(resolved_final_k, resolved_candidate_k)
 
         await self._ensure_vector_index()
         if mode == "hybrid":
-            return await self._hybrid_retrieve(question, top_k, document_ids)
-        return await self._vector_retrieve(question, top_k, document_ids)
+            return await self._hybrid_retrieve(
+                question,
+                resolved_final_k,
+                document_ids,
+                candidate_k_per_branch=resolved_candidate_k,
+            )
+        return await self._vector_retrieve(
+            question, resolved_final_k, document_ids
+        )
 
     async def _ensure_vector_index(self) -> None:
         """Rebuild in-memory vectors on serverless when SQLite has chunks but Chroma is empty."""
@@ -92,9 +133,12 @@ class RetrievalService:
         question: str,
         top_k: int,
         document_ids: list[str] | None,
+        *,
+        candidate_k_per_branch: int | None = None,
     ) -> list[RetrievedSource]:
+        candidate_k = candidate_k_per_branch if candidate_k_per_branch is not None else top_k * 2
         vector_results = await self._vector_retrieve(
-            question, top_k * 2, document_ids
+            question, candidate_k, document_ids
         )
         vector_ranked = [s.chunk_id for s in vector_results]
 
@@ -102,7 +146,7 @@ class RetrievalService:
         if not chunks:
             return vector_results[:top_k]
 
-        bm25_ranked = self._bm25_search(question, chunks, top_k * 2)
+        bm25_ranked = self._bm25_search(question, chunks, candidate_k)
         fused = reciprocal_rank_fusion([vector_ranked, bm25_ranked])
         fused_ids = [item_id for item_id, _ in fused[:top_k]]
 

@@ -25,3 +25,17 @@ def format_context(sources: list) -> str:
             f"Content: {src.text}\n"
         )
     return "\n".join(parts)
+
+
+def format_prosecutor_context(
+    *,
+    witness_sources: list,
+    prosecutor_sources: list,
+) -> str:
+    """Label Witness vs Prosecutor evidence so the LLM does not conflate origins."""
+    return (
+        "Witness-retrieved evidence (contextual; not independently verified by Prosecutor):\n"
+        f"{format_context(witness_sources)}\n\n"
+        "Prosecutor-retrieved evidence (independently retrieved for claim investigation):\n"
+        f"{format_context(prosecutor_sources)}"
+    )
