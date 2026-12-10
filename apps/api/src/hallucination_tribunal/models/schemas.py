@@ -9,10 +9,14 @@ from hallucination_tribunal.models.coercion import CoercedReliabilityScore, Coer
 from hallucination_tribunal.models.domain import (
     Claim,
     DocumentStatus,
+    EffectiveRunConfiguration,
+    EvidenceCatalog,
     JudgeVerdict,
+    MaterialContradiction,
     ProsecutorObjection,
     RetrievedSource,
-    Verdict,
+    RetrievalTrace,
+    ValidationWarning,
     WitnessAnswer,
 )
 
@@ -104,6 +108,16 @@ class TribunalAskResponse(BaseModel):
     prosecutor_objections: list[ProsecutorObjection]
     judge_verdict: list[JudgeVerdict]  # domain model field: judge_verdicts
     created_at: datetime
+    # V2 additive optional fields (absent or default in V1 clients / legacy payloads)
+    retrieval_traces: list[RetrievalTrace] = Field(default_factory=list)
+    evidence_catalog: EvidenceCatalog | None = None
+    reliability_scoring_version: str | None = None
+    overall_verdict_policy_version: str | None = None
+    validation_warnings: list[ValidationWarning] = Field(default_factory=list)
+    effective_configuration: EffectiveRunConfiguration | None = None
+    material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
+    material_contradiction_count: int = 0
+    verdict_distribution: dict[str, int] = Field(default_factory=dict)
 
 
 class EvaluationCaseResult(BaseModel):

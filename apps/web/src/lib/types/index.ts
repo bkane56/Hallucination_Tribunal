@@ -86,6 +86,80 @@ export interface JudgeVerdict {
   recommended_revision?: string | null;
 }
 
+export type EvidenceOrigin = "witness" | "prosecutor" | "judge";
+
+export type ScoreType =
+  | "vector_similarity"
+  | "rrf_fusion"
+  | "cross_encoder_rerank"
+  | "other";
+
+export interface TypedScore {
+  score_type: ScoreType;
+  value: number;
+}
+
+export interface EvidenceItem {
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  page_number?: number | null;
+  section_title?: string | null;
+  text: string;
+  origins: EvidenceOrigin[];
+  query_ids: string[];
+  original_rank?: number | null;
+  final_rank?: number | null;
+  scores: TypedScore[];
+}
+
+export interface EvidenceCatalog {
+  items: Record<string, EvidenceItem>;
+}
+
+export interface RetrievalTrace {
+  stage: EvidenceOrigin;
+  query: string;
+  method: string;
+  candidate_count: number;
+  retained_count: number;
+  source_ids: string[];
+  claim_id?: string | null;
+  claim_ids?: string[];
+  warnings?: string[];
+  latency_ms?: number | null;
+}
+
+export interface ValidationWarning {
+  code: string;
+  message: string;
+  claim_id?: string | null;
+  chunk_id?: string | null;
+}
+
+export interface MaterialContradiction {
+  claim_id: string;
+  claim_text: string;
+  explanation: string;
+  supporting_sources: string[];
+}
+
+export interface EffectiveRunConfiguration {
+  method?: string | null;
+  final_k?: number | null;
+  candidate_k_per_branch?: number | null;
+  reranker?: string;
+  document_ids?: string[] | null;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  embedding_provider?: string | null;
+  embedding_model?: string | null;
+  reliability_scoring_version?: string | null;
+  overall_verdict_policy_version?: string | null;
+  independent_retrieval?: boolean;
+  timestamp?: string | null;
+}
+
 export interface TribunalResult {
   tribunal_result_id: string;
   question: string;
@@ -98,6 +172,16 @@ export interface TribunalResult {
   prosecutor_objections: ProsecutorObjection[];
   judge_verdict: JudgeVerdict[];
   created_at: string;
+  // V2 additive optional fields (absent on legacy responses)
+  retrieval_traces?: RetrievalTrace[];
+  evidence_catalog?: EvidenceCatalog | null;
+  reliability_scoring_version?: string | null;
+  overall_verdict_policy_version?: string | null;
+  validation_warnings?: ValidationWarning[];
+  effective_configuration?: EffectiveRunConfiguration | null;
+  material_contradictions?: MaterialContradiction[];
+  material_contradiction_count?: number;
+  verdict_distribution?: Record<string, number>;
 }
 
 export interface EvaluationCaseResult {

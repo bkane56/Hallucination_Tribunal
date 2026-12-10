@@ -1,0 +1,29 @@
+{
+  "description": "Synthetic labeled passages for Hallucination Tribunal V2 tests. No real PHI/PII.",
+  "passages": [
+    {
+      "id": "support",
+      "path": "support.md",
+      "label": "support",
+      "notes": "Explicit approval requirement for external LLM APIs"
+    },
+    {
+      "id": "contradict",
+      "path": "contradict.md",
+      "label": "contradict",
+      "notes": "Direct prohibition conflicting with support passage"
+    },
+    {
+      "id": "irrelevant",
+      "path": "irrelevant.md",
+      "label": "irrelevant",
+      "notes": "Facilities content unrelated to AI API policy"
+    },
+    {
+      "id": "ambiguous",
+      "path": "ambiguous.md",
+      "label": "ambiguous",
+      "notes": "Non-committal guidance without clear allow/deny rule"
+    }
+  ]
+}

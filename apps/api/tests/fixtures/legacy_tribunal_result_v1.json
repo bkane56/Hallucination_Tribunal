@@ -1,0 +1,51 @@
+{
+  "tribunal_result_id": "legacy-result-001",
+  "question": "Are external LLM APIs allowed?",
+  "final_answer": "Approval from the AI Governance Committee is required.",
+  "overall_verdict": "Supported",
+  "reliability_score": 1.0,
+  "retrieved_sources": [
+    {
+      "chunk_id": "chunk-legacy-1",
+      "document_id": "doc-legacy-1",
+      "filename": "ai_usage_policy.md",
+      "page_number": 1,
+      "section_title": null,
+      "text": "External LLM APIs require AI Governance Committee approval.",
+      "similarity_score": 0.91
+    }
+  ],
+  "witness_answer": {
+    "answer_text": "External LLM APIs require AI Governance Committee approval.",
+    "citations": [
+      {
+        "document_name": "ai_usage_policy.md",
+        "page_number": 1,
+        "section_title": null,
+        "chunk_id": "chunk-legacy-1"
+      }
+    ],
+    "uncertainty_notes": null
+  },
+  "claims": [
+    {
+      "claim_id": "claim-legacy-1",
+      "claim_text": "External LLM APIs require AI Governance Committee approval.",
+      "claim_type": "factual",
+      "cited_sources": ["ai_usage_policy.md"],
+      "extracted_from_sentence": "External LLM APIs require AI Governance Committee approval."
+    }
+  ],
+  "prosecutor_objections": [],
+  "judge_verdicts": [
+    {
+      "claim_id": "claim-legacy-1",
+      "verdict": "Supported",
+      "confidence": 0.9,
+      "explanation": "Supported by policy text.",
+      "supporting_sources": ["chunk-legacy-1"],
+      "recommended_revision": null
+    }
+  ],
+  "created_at": "2026-10-21T12:00:00"
+}

@@ -22,6 +22,16 @@ async def test_ask_tribunal(mock_orchestrator_cls, client):
     mock_result.prosecutor_objections = []
     mock_result.judge_verdicts = []
     mock_result.created_at = datetime.utcnow()
+    # V2 additive fields (Phase A); keep defaults so MagicMock does not invent invalid values
+    mock_result.retrieval_traces = []
+    mock_result.evidence_catalog = None
+    mock_result.reliability_scoring_version = None
+    mock_result.overall_verdict_policy_version = None
+    mock_result.validation_warnings = []
+    mock_result.effective_configuration = None
+    mock_result.material_contradictions = []
+    mock_result.material_contradiction_count = 0
+    mock_result.verdict_distribution = {}
 
     mock_orchestrator = AsyncMock()
     mock_orchestrator.run.return_value = mock_result

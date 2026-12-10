@@ -109,6 +109,87 @@ class JudgeVerdict(BaseModel):
     recommended_revision: str | None = None
 
 
+class EvidenceOrigin(str, Enum):
+    WITNESS = "witness"
+    PROSECUTOR = "prosecutor"
+    JUDGE = "judge"
+
+
+class ScoreType(str, Enum):
+    VECTOR_SIMILARITY = "vector_similarity"
+    RRF_FUSION = "rrf_fusion"
+    CROSS_ENCODER_RERANK = "cross_encoder_rerank"
+    OTHER = "other"
+
+
+class TypedScore(BaseModel):
+    score_type: ScoreType
+    value: float
+
+
+class EvidenceItem(BaseModel):
+    chunk_id: str
+    document_id: str
+    filename: str
+    page_number: int | None = None
+    section_title: str | None = None
+    text: str = ""
+    origins: list[EvidenceOrigin] = Field(default_factory=list)
+    query_ids: list[str] = Field(default_factory=list)
+    original_rank: int | None = None
+    final_rank: int | None = None
+    scores: list[TypedScore] = Field(default_factory=list)
+
+
+class EvidenceCatalog(BaseModel):
+    """Deduped evidence store keyed by chunk_id."""
+
+    items: dict[str, EvidenceItem] = Field(default_factory=dict)
+
+
+class RetrievalTrace(BaseModel):
+    stage: EvidenceOrigin
+    query: str
+    method: str
+    candidate_count: int = 0
+    retained_count: int = 0
+    source_ids: list[str] = Field(default_factory=list)
+    claim_id: str | None = None
+    claim_ids: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    latency_ms: float | None = None
+
+
+class ValidationWarning(BaseModel):
+    code: str
+    message: str
+    claim_id: str | None = None
+    chunk_id: str | None = None
+
+
+class MaterialContradiction(BaseModel):
+    claim_id: str
+    claim_text: str
+    explanation: str
+    supporting_sources: list[str] = Field(default_factory=list)
+
+
+class EffectiveRunConfiguration(BaseModel):
+    method: str | None = None
+    final_k: int | None = None
+    candidate_k_per_branch: int | None = None
+    reranker: str = "none"
+    document_ids: list[str] | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    reliability_scoring_version: str | None = None
+    overall_verdict_policy_version: str | None = None
+    independent_retrieval: bool = False
+    timestamp: datetime | None = None
+
+
 class TribunalResult(BaseModel):
     tribunal_result_id: str = Field(default_factory=lambda: str(uuid4()))
     question: str
@@ -121,3 +202,13 @@ class TribunalResult(BaseModel):
     prosecutor_objections: list[ProsecutorObjection] = Field(default_factory=list)
     judge_verdicts: list[JudgeVerdict] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=datetime.utcnow)
+    # V2 additive fields (optional; defaults preserve V1 payload compatibility)
+    retrieval_traces: list[RetrievalTrace] = Field(default_factory=list)
+    evidence_catalog: EvidenceCatalog | None = None
+    reliability_scoring_version: str | None = None
+    overall_verdict_policy_version: str | None = None
+    validation_warnings: list[ValidationWarning] = Field(default_factory=list)
+    effective_configuration: EffectiveRunConfiguration | None = None
+    material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
+    material_contradiction_count: int = 0
+    verdict_distribution: dict[str, int] = Field(default_factory=dict)

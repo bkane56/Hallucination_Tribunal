@@ -8,6 +8,10 @@ from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from hallucination_tribunal.constants.tribunal import (
+    DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL,
+)
+
 
 def _api_root() -> Path:
     return Path(__file__).resolve().parents[3]
@@ -71,6 +75,9 @@ class Settings(BaseSettings):
     upload_directory: str = Field(default="./data/uploads")
     seed_directory: str = Field(default="./data/seed")
     evals_directory: str = Field(default="./data/evals")
+
+    # V2: independent Prosecutor/Judge retrieval. Default false until Phases B+C+D pass.
+    tribunal_independent_retrieval: bool = DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL
 
     @model_validator(mode="after")
     def apply_platform_defaults(self) -> "Settings":
