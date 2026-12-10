@@ -1,0 +1,24 @@
+{
+  "name": "false-objection",
+  "claim_id": "claim-1",
+  "claim_text": "External APIs may be used after approval.",
+  "expected_verdict": "Supported",
+  "prosecutor_objection": {
+    "objection_type": "contradicted",
+    "explanation": "Policy allegedly bans all external APIs.",
+    "contradicted_by_sources": ["prosecutor-false"]
+  },
+  "judge_evidence": [
+    {
+      "chunk_id": "exculpatory-chunk",
+      "text": "External APIs may be used after written security approval."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Supported",
+    "confidence": 0.85,
+    "relevance": "on_topic",
+    "explanation": "Independent evidence supports the claim; prosecutor allegation is not proven.",
+    "supporting_sources": ["exculpatory-chunk"]
+  }
+}

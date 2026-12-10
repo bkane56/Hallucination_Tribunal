@@ -1,0 +1,19 @@
+{
+  "name": "contradicted",
+  "claim_id": "claim-1",
+  "claim_text": "External APIs may be used freely in production.",
+  "expected_verdict": "Contradicted",
+  "judge_evidence": [
+    {
+      "chunk_id": "conflict-chunk",
+      "text": "External APIs are prohibited for all production workloads."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Contradicted",
+    "confidence": 0.92,
+    "relevance": "on_topic",
+    "explanation": "Policy prohibits production use of external APIs.",
+    "supporting_sources": ["conflict-chunk"]
+  }
+}

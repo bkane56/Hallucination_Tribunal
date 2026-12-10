@@ -1,0 +1,19 @@
+{
+  "name": "supported",
+  "claim_id": "claim-1",
+  "claim_text": "External APIs require prior approval.",
+  "expected_verdict": "Supported",
+  "judge_evidence": [
+    {
+      "chunk_id": "support-chunk",
+      "text": "External APIs require prior written approval from security."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Supported",
+    "confidence": 0.9,
+    "relevance": "on_topic",
+    "explanation": "Cited policy requires prior approval.",
+    "supporting_sources": ["support-chunk"]
+  }
+}

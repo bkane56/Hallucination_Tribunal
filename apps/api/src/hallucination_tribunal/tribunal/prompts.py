@@ -39,3 +39,20 @@ def format_prosecutor_context(
         "Prosecutor-retrieved evidence (independently retrieved for claim investigation):\n"
         f"{format_context(prosecutor_sources)}"
     )
+
+
+def format_judge_context(
+    *,
+    witness_sources: list,
+    prosecutor_sources: list,
+    judge_sources: list,
+) -> str:
+    """Label multi-agent evidence for Judge adjudication."""
+    return (
+        "Witness-retrieved evidence (contextual):\n"
+        f"{format_context(witness_sources)}\n\n"
+        "Prosecutor-retrieved evidence (allegations may cite these; not proof):\n"
+        f"{format_context(prosecutor_sources)}\n\n"
+        "Judge-retrieved evidence (independent adjudication search):\n"
+        f"{format_context(judge_sources)}"
+    )

@@ -1,0 +1,19 @@
+{
+  "name": "ambiguous",
+  "claim_id": "claim-1",
+  "claim_text": "Contractors may access production systems after training.",
+  "expected_verdict": "Not Enough Evidence",
+  "judge_evidence": [
+    {
+      "chunk_id": "ambiguous-chunk",
+      "text": "Access rules for contractors are under revision and may change."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Not Enough Evidence",
+    "confidence": 0.35,
+    "relevance": "uncertain",
+    "explanation": "Evidence is too ambiguous to establish support or contradiction with confidence.",
+    "supporting_sources": []
+  }
+}

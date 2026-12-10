@@ -4,11 +4,16 @@ import json
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from pydantic import ValidationError
 
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.core.providers.ollama_llm import get_llm_provider
 from hallucination_tribunal.constants.tribunal import (
+    WARNING_DUPLICATE_VERDICT,
+    WARNING_JUDGE_LLM_FAILED,
+    WARNING_JUDGE_MALFORMED_VERDICT,
+    WARNING_MISSING_VERDICT,
     WARNING_UNKNOWN_CHUNK_ID,
     WARNING_UNKNOWN_CLAIM_ID,
 )
@@ -24,11 +29,53 @@ from hallucination_tribunal.models.domain import (
 )
 from hallucination_tribunal.tribunal.prompts import (
     format_context,
+    format_judge_context,
     format_prosecutor_context,
     load_prompt,
 )
+from hallucination_tribunal.tribunal.verdict_semantics import (
+    ClaimSearchStatus,
+    apply_mechanical_verdict_gates,
+    nee_fallback_verdict,
+)
 
 logger = get_logger(__name__)
+
+
+def _operational_llm_error_types() -> tuple[type[BaseException], ...]:
+    """Expected Judge LLM transport/provider failures (not programming bugs)."""
+    errors: list[type[BaseException]] = [
+        TimeoutError,
+        ConnectionError,
+        OSError,
+        RuntimeError,
+        httpx.TimeoutException,
+        httpx.TransportError,
+        httpx.HTTPError,
+        json.JSONDecodeError,
+        ValidationError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ]
+    try:
+        import openai
+
+        errors.extend(
+            [
+                openai.APITimeoutError,
+                openai.APIConnectionError,
+                openai.RateLimitError,
+                openai.APIStatusError,
+                openai.APIError,
+            ]
+        )
+    except ImportError:
+        pass
+    return tuple(errors)
+
+
+OPERATIONAL_LLM_ERRORS = _operational_llm_error_types()
 
 
 async def _call_llm_with_retry(
@@ -42,7 +89,12 @@ async def _call_llm_with_retry(
     try:
         return await llm.generate_structured(system, user_content, schema)
     except (json.JSONDecodeError, ValidationError, KeyError) as first_error:
-        logger.warning("llm_retry", prompt=prompt_name, error=str(first_error))
+        logger.warning(
+            "llm_retry",
+            prompt=prompt_name,
+            error_type=type(first_error).__name__,
+            error=str(first_error),
+        )
         retry_content = (
             f"{user_content}\n\nIMPORTANT: Respond with valid JSON only."
         )
@@ -254,45 +306,209 @@ async def generate_verdicts(
     objections: list[ProsecutorObjection],
     witness: WitnessAnswer,
     sources: list[RetrievedSource],
+    *,
+    judge_sources: list[RetrievedSource] | None = None,
+    witness_sources: list[RetrievedSource] | None = None,
+    prosecutor_sources: list[RetrievedSource] | None = None,
+    allowed_chunk_ids: set[str] | None = None,
+    claim_search_status: dict[str, ClaimSearchStatus] | None = None,
+    collect_warnings: list[ValidationWarning] | None = None,
 ) -> list[JudgeVerdict]:
+    """Generate Judge verdicts.
+
+    Independent path (``judge_sources`` provided): labeled multi-agent evidence,
+    no silent claim-ID remap, one verdict per claim, D2 mechanical gates.
+    V1 path preserves legacy claim-ID fallback behavior.
+    """
     if not claims:
         return []
 
-    context = format_context(sources)
+    independent = judge_sources is not None
+    if independent:
+        context = format_judge_context(
+            witness_sources=witness_sources if witness_sources is not None else sources,
+            prosecutor_sources=prosecutor_sources or [],
+            judge_sources=judge_sources or [],
+        )
+        # None = derive from provided sources; explicit empty set = no authorized IDs.
+        if allowed_chunk_ids is not None:
+            evidence_chunk_ids = set(allowed_chunk_ids)
+        else:
+            evidence_chunk_ids = {
+                src.chunk_id
+                for src in [
+                    *(witness_sources or []),
+                    *(prosecutor_sources or []),
+                    *(judge_sources or []),
+                ]
+            }
+    else:
+        context = format_context(sources)
+        evidence_chunk_ids = {src.chunk_id for src in sources}
+
     claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
     objections_text = json.dumps([o.model_dump() for o in objections], indent=2)
     user_content = (
         f"Witness Answer:\n{witness.answer_text}\n\n"
         f"Claims:\n{claims_text}\n\n"
-        f"Prosecutor Objections:\n{objections_text}\n\n"
+        f"Prosecutor Objections (allegations only):\n{objections_text}\n\n"
         f"Retrieved Evidence:\n{context}"
     )
     schema = load_prompt("judge")["output_schema"]
-    data = await _call_llm_with_retry("judge", user_content, schema)
+    try:
+        data = await _call_llm_with_retry("judge", user_content, schema)
+    except OPERATIONAL_LLM_ERRORS as exc:
+        if not independent:
+            raise
+        logger.warning(
+            "judge_llm_failed",
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+        if collect_warnings is not None:
+            collect_warnings.append(
+                ValidationWarning(
+                    code=WARNING_JUDGE_LLM_FAILED,
+                    message=(
+                        "Judge LLM failed after retry: "
+                        f"{type(exc).__name__}"
+                    ),
+                )
+            )
+        return [
+            nee_fallback_verdict(
+                claim.claim_id,
+                "Judge LLM failed after retry; Not Enough Evidence.",
+            )
+            for claim in claims
+        ]
 
-    claim_map = {c.claim_id: c for c in claims}
-    verdicts: list[JudgeVerdict] = []
-    for item in data.get("verdicts", []):
-        claim_id = item.get("claim_id", "")
-        if claim_id not in claim_map and claims:
-            claim_id = claims[len(verdicts) % len(claims)].claim_id
+    claim_ids = [c.claim_id for c in claims]
+    claim_id_set = set(claim_ids)
+
+    if not independent:
+        # V1 path: preserve legacy ordered append + claim_id fallback remap.
+        verdicts: list[JudgeVerdict] = []
+        for item in data.get("verdicts") or []:
+            if not isinstance(item, dict):
+                continue
+            claim_id = item.get("claim_id") or ""
+            if claim_id not in claim_id_set and claims:
+                claim_id = claims[len(verdicts) % len(claims)].claim_id
+            try:
+                verdict_label = Verdict(
+                    item.get("verdict", Verdict.NOT_ENOUGH_EVIDENCE.value)
+                )
+            except ValueError:
+                verdict_label = Verdict.NOT_ENOUGH_EVIDENCE
+            verdicts.append(
+                JudgeVerdict.model_validate(
+                    {
+                        "claim_id": claim_id,
+                        "verdict": verdict_label,
+                        "confidence": float(item.get("confidence", 0.5)),
+                        "explanation": item.get("explanation", ""),
+                        "supporting_sources": item.get("supporting_sources"),
+                        "recommended_revision": item.get("recommended_revision"),
+                    }
+                )
+            )
+        return verdicts
+
+    # Independent path: no silent remap; exactly one verdict per claim + D2 gates.
+    parsed_by_claim: dict[str, JudgeVerdict] = {}
+    relevance_by_claim: dict[str, str | None] = {}
+    for item in data.get("verdicts") or []:
+        if not isinstance(item, dict):
+            if collect_warnings is not None:
+                collect_warnings.append(
+                    ValidationWarning(
+                        code=WARNING_JUDGE_MALFORMED_VERDICT,
+                        message="Skipped non-object judge verdict entry",
+                    )
+                )
+            continue
+
+        claim_id = item.get("claim_id") or ""
+        if claim_id not in claim_id_set:
+            if collect_warnings is not None:
+                collect_warnings.append(
+                    ValidationWarning(
+                        code=WARNING_UNKNOWN_CLAIM_ID,
+                        message=f"Dropped verdict with unknown claim_id={claim_id!r}",
+                        claim_id=claim_id or None,
+                    )
+                )
+            continue
+        if claim_id in parsed_by_claim:
+            if collect_warnings is not None:
+                collect_warnings.append(
+                    ValidationWarning(
+                        code=WARNING_DUPLICATE_VERDICT,
+                        message=(
+                            f"Duplicate verdict for claim_id={claim_id}; keeping first"
+                        ),
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+
         try:
-            verdict = Verdict(item.get("verdict", Verdict.NOT_ENOUGH_EVIDENCE.value))
+            verdict_label = Verdict(
+                item.get("verdict", Verdict.NOT_ENOUGH_EVIDENCE.value)
+            )
         except ValueError:
-            verdict = Verdict.NOT_ENOUGH_EVIDENCE
-        verdicts.append(
-            JudgeVerdict.model_validate(
-                {
-                    "claim_id": claim_id,
-                    "verdict": verdict,
-                    "confidence": float(item.get("confidence", 0.5)),
-                    "explanation": item.get("explanation", ""),
-                    "supporting_sources": item.get("supporting_sources"),
-                    "recommended_revision": item.get("recommended_revision"),
-                }
+            verdict_label = Verdict.NOT_ENOUGH_EVIDENCE
+
+        try:
+            confidence = float(item.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            confidence = 0.5
+        confidence = max(0.0, min(1.0, confidence))
+
+        relevance_by_claim[claim_id] = item.get("relevance")
+        parsed_by_claim[claim_id] = JudgeVerdict.model_validate(
+            {
+                "claim_id": claim_id,
+                "verdict": verdict_label,
+                "confidence": confidence,
+                "explanation": item.get("explanation", ""),
+                "supporting_sources": item.get("supporting_sources"),
+                "recommended_revision": item.get("recommended_revision"),
+            }
+        )
+
+    status_map = claim_search_status or {}
+    ordered: list[JudgeVerdict] = []
+    for claim in claims:
+        verdict = parsed_by_claim.get(claim.claim_id)
+        if verdict is None:
+            if collect_warnings is not None:
+                collect_warnings.append(
+                    ValidationWarning(
+                        code=WARNING_MISSING_VERDICT,
+                        message=(
+                            f"Missing Judge verdict for claim {claim.claim_id}; "
+                            "defaulting to Not Enough Evidence"
+                        ),
+                        claim_id=claim.claim_id,
+                    )
+                )
+            verdict = nee_fallback_verdict(
+                claim.claim_id,
+                "Missing Judge verdict for claim; Not Enough Evidence.",
+            )
+        status = status_map.get(claim.claim_id, ClaimSearchStatus.EMPTY)
+        ordered.append(
+            apply_mechanical_verdict_gates(
+                verdict,
+                search_status=status,
+                allowed_chunk_ids=evidence_chunk_ids,
+                relevance=relevance_by_claim.get(claim.claim_id),
+                warnings=collect_warnings,
             )
         )
-    return verdicts
+    return ordered
 
 
 async def revise_final_answer(

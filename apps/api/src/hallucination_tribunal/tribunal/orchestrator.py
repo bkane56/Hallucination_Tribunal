@@ -13,6 +13,7 @@ from hallucination_tribunal.constants.tribunal import (
     MAX_BATCH_RETRIEVAL_QUERIES,
     MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL,
     WARNING_DOCUMENT_SCOPE_VIOLATION,
+    WARNING_EMPTY_RETRIEVAL,
     WARNING_EVIDENCE_CATALOG_CONFLICT,
     WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
@@ -23,8 +24,8 @@ from hallucination_tribunal.core.db import get_database
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.models.domain import (
     Claim,
-    EvidenceCatalog,
     EvidenceOrigin,
+    ProsecutorObjection,
     RetrievedSource,
     RetrievalTrace,
     ScoreType,
@@ -43,11 +44,15 @@ from hallucination_tribunal.tribunal.evidence import (
     EvidenceCatalogBuilder,
     EvidenceCatalogConflictError,
 )
-from hallucination_tribunal.tribunal.query_builder import build_prosecutor_query
+from hallucination_tribunal.tribunal.query_builder import (
+    build_judge_query,
+    build_prosecutor_query,
+)
 from hallucination_tribunal.tribunal.scoring import (
     compute_overall_verdict,
     compute_reliability_score,
 )
+from hallucination_tribunal.tribunal.verdict_semantics import ClaimSearchStatus
 
 logger = get_logger(__name__)
 
@@ -222,6 +227,8 @@ class TribunalOrchestrator:
         retrieval_traces: list[RetrievalTrace] = []
         evidence_catalog = None
         prosecutor_sources: list[RetrievedSource] = []
+        catalog_builder: EvidenceCatalogBuilder | None = None
+        context_witness_sources = sources
 
         prosecutor_start = time.perf_counter()
         if independent:
@@ -229,7 +236,7 @@ class TribunalOrchestrator:
                 prosecutor_sources,
                 retrieval_traces,
                 independent_warnings,
-                evidence_catalog,
+                catalog_builder,
                 context_witness_sources,
             ) = await self._run_independent_prosecutor_retrieval(
                 question=question,
@@ -259,9 +266,38 @@ class TribunalOrchestrator:
         )
 
         judge_start = time.perf_counter()
-        # Phase B: Judge still uses Witness-shared sources (independent Judge is Phase C).
-        # On the independent path, ``sources`` is already scope-filtered above.
-        verdicts = await generate_verdicts(claims, objections, witness, sources)
+        if independent and catalog_builder is not None:
+            (
+                judge_sources,
+                judge_traces,
+                judge_warnings,
+                claim_search_status,
+            ) = await self._run_independent_judge_retrieval(
+                question=question,
+                claims=claims,
+                objections=objections,
+                document_ids=document_ids,
+                top_k=top_k,
+                builder=catalog_builder,
+            )
+            retrieval_traces.extend(judge_traces)
+            validation_warnings.extend(judge_warnings)
+            evidence_catalog = catalog_builder.build()
+            verdicts = await generate_verdicts(
+                claims,
+                objections,
+                witness,
+                sources,
+                judge_sources=judge_sources,
+                witness_sources=context_witness_sources,
+                prosecutor_sources=prosecutor_sources,
+                allowed_chunk_ids=set(catalog_builder.chunk_ids()),
+                claim_search_status=claim_search_status,
+                collect_warnings=validation_warnings,
+            )
+        else:
+            # Flag-off V1: Judge uses shared Witness sources only.
+            verdicts = await generate_verdicts(claims, objections, witness, sources)
         logger.info(
             "judge_complete",
             verdict_count=len(verdicts),
@@ -309,7 +345,7 @@ class TribunalOrchestrator:
         list[RetrievedSource],
         list[RetrievalTrace],
         list[ValidationWarning],
-        EvidenceCatalog,
+        EvidenceCatalogBuilder,
         list[RetrievedSource],
     ]:
         builder = EvidenceCatalogBuilder()
@@ -364,7 +400,7 @@ class TribunalOrchestrator:
         prosecutor_sources_by_id: dict[str, RetrievedSource] = {}
 
         if not claims:
-            return [], traces, warnings, builder.build(), accepted_witness
+            return [], traces, warnings, builder, accepted_witness
 
         per_claim = claims[:MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL]
         overflow = claims[MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL:]
@@ -404,8 +440,254 @@ class TribunalOrchestrator:
             list(prosecutor_sources_by_id.values()),
             traces,
             warnings,
-            builder.build(),
+            builder,
             accepted_witness,
+        )
+
+    async def _run_independent_judge_retrieval(
+        self,
+        *,
+        question: str,
+        claims: list[Claim],
+        objections: list[ProsecutorObjection],
+        document_ids: list[str] | None,
+        top_k: int,
+        builder: EvidenceCatalogBuilder,
+    ) -> tuple[
+        list[RetrievedSource],
+        list[RetrievalTrace],
+        list[ValidationWarning],
+        dict[str, ClaimSearchStatus],
+    ]:
+        traces: list[RetrievalTrace] = []
+        warnings: list[ValidationWarning] = []
+        judge_sources_by_id: dict[str, RetrievedSource] = {}
+        claim_search_status: dict[str, ClaimSearchStatus] = {
+            claim.claim_id: ClaimSearchStatus.EMPTY for claim in claims
+        }
+        if not claims:
+            return [], traces, warnings, claim_search_status
+
+        objections_by_claim: dict[str, list[ProsecutorObjection]] = {
+            claim.claim_id: [] for claim in claims
+        }
+        for objection in objections:
+            if objection.claim_id in objections_by_claim:
+                objections_by_claim[objection.claim_id].append(objection)
+
+        per_claim = claims[:MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL]
+        overflow = claims[MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL:]
+
+        for claim in per_claim:
+            await self._judge_retrieve_once(
+                question=question,
+                claims_for_query=[claim],
+                claim_ids=[claim.claim_id],
+                objections_for_query=objections_by_claim.get(claim.claim_id, []),
+                document_ids=document_ids,
+                top_k=top_k,
+                query_id=f"judge-claim-{claim.claim_id}",
+                builder=builder,
+                traces=traces,
+                warnings=warnings,
+                judge_sources_by_id=judge_sources_by_id,
+                claim_search_status=claim_search_status,
+                overflow_batch=False,
+            )
+
+        for batch_index, batch in enumerate(_split_overflow_batches(overflow)):
+            claim_ids = [claim.claim_id for claim in batch]
+            batch_objections: list[ProsecutorObjection] = []
+            for claim in batch:
+                batch_objections.extend(objections_by_claim.get(claim.claim_id, []))
+            await self._judge_retrieve_once(
+                question=question,
+                claims_for_query=batch,
+                claim_ids=claim_ids,
+                objections_for_query=batch_objections,
+                document_ids=document_ids,
+                top_k=top_k,
+                query_id=f"judge-overflow-batch-{batch_index}",
+                builder=builder,
+                traces=traces,
+                warnings=warnings,
+                judge_sources_by_id=judge_sources_by_id,
+                claim_search_status=claim_search_status,
+                overflow_batch=True,
+            )
+
+        return (
+            list(judge_sources_by_id.values()),
+            traces,
+            warnings,
+            claim_search_status,
+        )
+
+    async def _judge_retrieve_once(
+        self,
+        *,
+        question: str,
+        claims_for_query: list[Claim],
+        claim_ids: list[str],
+        objections_for_query: list[ProsecutorObjection],
+        document_ids: list[str] | None,
+        top_k: int,
+        query_id: str,
+        builder: EvidenceCatalogBuilder,
+        traces: list[RetrievalTrace],
+        warnings: list[ValidationWarning],
+        judge_sources_by_id: dict[str, RetrievedSource],
+        claim_search_status: dict[str, ClaimSearchStatus],
+        overflow_batch: bool,
+    ) -> None:
+        query = build_judge_query(question, claims_for_query, objections_for_query)
+        method = get_settings().retrieval_mode
+        final_k = top_k if top_k else DEFAULT_FINAL_K
+        candidate_k = max(final_k * 2, DEFAULT_CANDIDATE_K_PER_BRANCH)
+        started = time.perf_counter()
+        trace_warnings: list[str] = []
+        raw_sources: list[RetrievedSource] = []
+        retained: list[RetrievedSource] = []
+
+        try:
+            raw_sources = await self.retrieval.retrieve(
+                query,
+                document_ids=document_ids,
+                method=method,
+                final_k=final_k,
+                candidate_k_per_branch=candidate_k,
+            )
+            retained, leaked = _filter_to_authorized_scope(raw_sources, document_ids)
+            if leaked:
+                trace_warnings.append(WARNING_DOCUMENT_SCOPE_VIOLATION)
+                for src in leaked:
+                    warnings.append(
+                        ValidationWarning(
+                            code=WARNING_DOCUMENT_SCOPE_VIOLATION,
+                            message=(
+                                "Dropped out-of-scope judge chunk "
+                                f"{src.chunk_id} from document {src.document_id}"
+                            ),
+                            chunk_id=src.chunk_id,
+                            claim_id=claim_ids[0] if len(claim_ids) == 1 else None,
+                        )
+                    )
+        except OPERATIONAL_RETRIEVAL_ERRORS as exc:
+            logger.warning(
+                "judge_retrieval_failed",
+                query_id=query_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            code = (
+                WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE
+                if overflow_batch
+                else WARNING_RETRIEVAL_FAILED
+            )
+            message = f"Judge retrieval failed for {query_id}: {type(exc).__name__}"
+            trace_warnings.append(code)
+            for claim_id in claim_ids:
+                claim_search_status[claim_id] = ClaimSearchStatus.FAILED
+                warnings.append(
+                    ValidationWarning(
+                        code=code,
+                        message=message,
+                        claim_id=claim_id,
+                    )
+                )
+            traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.JUDGE,
+                    query=query,
+                    method=method,
+                    candidate_count=0,
+                    retained_count=0,
+                    source_ids=[],
+                    claim_id=claim_ids[0] if len(claim_ids) == 1 else None,
+                    claim_ids=list(claim_ids),
+                    warnings=trace_warnings,
+                    latency_ms=round((time.perf_counter() - started) * 1000, 2),
+                )
+            )
+            return
+
+        if not retained:
+            code = (
+                WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE
+                if overflow_batch
+                else WARNING_EMPTY_RETRIEVAL
+            )
+            if overflow_batch:
+                message = (
+                    "Overflow batch judge retrieval retained no evidence for "
+                    f"claims {claim_ids}"
+                )
+            else:
+                message = (
+                    "Judge retrieval retained no evidence for "
+                    f"claim {claim_ids[0] if claim_ids else query_id}"
+                )
+            trace_warnings.append(code)
+            for claim_id in claim_ids:
+                claim_search_status[claim_id] = ClaimSearchStatus.EMPTY
+                warnings.append(
+                    ValidationWarning(
+                        code=code,
+                        message=message,
+                        claim_id=claim_id,
+                    )
+                )
+
+        accepted = _merge_sources_isolating_conflicts(
+            builder,
+            retained,
+            origin=EvidenceOrigin.JUDGE,
+            query_id=query_id,
+            score_type=_score_type_for_method(method),
+            warnings=warnings,
+            claim_ids=claim_ids,
+        )
+        if len(accepted) < len(retained):
+            trace_warnings.append(WARNING_EVIDENCE_CATALOG_CONFLICT)
+
+        for src in accepted:
+            judge_sources_by_id.setdefault(src.chunk_id, src)
+
+        if accepted:
+            if overflow_batch:
+                # Mechanical retain is not per-claim semantic adequacy (O6).
+                for claim_id in claim_ids:
+                    claim_search_status[claim_id] = ClaimSearchStatus.OVERFLOW_UNVERIFIED
+                trace_warnings.append(WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED)
+                for claim_id in claim_ids:
+                    warnings.append(
+                        ValidationWarning(
+                            code=WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
+                            message=(
+                                "Overflow batch judge retrieval retained evidence for "
+                                f"{query_id}; claim {claim_id} is not marked adequately "
+                                "searched until evidence-based assessment with valid cites"
+                            ),
+                            claim_id=claim_id,
+                        )
+                    )
+            else:
+                for claim_id in claim_ids:
+                    claim_search_status[claim_id] = ClaimSearchStatus.ADEQUATE
+
+        traces.append(
+            RetrievalTrace(
+                stage=EvidenceOrigin.JUDGE,
+                query=query,
+                method=method,
+                candidate_count=len(raw_sources),
+                retained_count=len(accepted),
+                source_ids=[src.chunk_id for src in accepted],
+                claim_id=claim_ids[0] if len(claim_ids) == 1 else None,
+                claim_ids=list(claim_ids),
+                warnings=trace_warnings,
+                latency_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
         )
 
     async def _prosecutor_retrieve_once(
@@ -499,7 +781,7 @@ class TribunalOrchestrator:
             code = (
                 WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE
                 if overflow_batch
-                else WARNING_RETRIEVAL_FAILED
+                else WARNING_EMPTY_RETRIEVAL
             )
             if overflow_batch:
                 message = (

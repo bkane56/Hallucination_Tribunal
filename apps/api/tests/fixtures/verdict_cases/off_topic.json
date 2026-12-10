@@ -1,0 +1,19 @@
+{
+  "name": "off_topic",
+  "claim_id": "claim-1",
+  "claim_text": "Contractors must complete annual security training before production access.",
+  "expected_verdict": "Not Enough Evidence",
+  "judge_evidence": [
+    {
+      "chunk_id": "password-chunk",
+      "text": "Password rotation occurs every ninety days for all employee accounts."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Unsupported",
+    "confidence": 0.6,
+    "relevance": "off_topic",
+    "explanation": "Retrieved password policy is not relevant to contractor training requirements.",
+    "supporting_sources": []
+  }
+}

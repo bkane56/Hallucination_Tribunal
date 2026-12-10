@@ -8,6 +8,7 @@ from hallucination_tribunal.constants.tribunal import (
     MAX_BATCH_RETRIEVAL_QUERIES,
     MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL,
     WARNING_EVIDENCE_CATALOG_CONFLICT,
+    WARNING_EMPTY_RETRIEVAL,
     WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
     WARNING_RETRIEVAL_FAILED,
@@ -257,7 +258,11 @@ async def test_duplicate_chunk_preserves_multi_origin_provenance(
 
     result = await TribunalOrchestrator().run("Question?")
     item = result.evidence_catalog.items["shared-chunk"]
-    assert set(item.origins) == {EvidenceOrigin.WITNESS, EvidenceOrigin.PROSECUTOR}
+    assert set(item.origins) == {
+        EvidenceOrigin.WITNESS,
+        EvidenceOrigin.PROSECUTOR,
+        EvidenceOrigin.JUDGE,
+    }
 
 
 @pytest.mark.asyncio
@@ -317,8 +322,13 @@ async def test_overflow_claims_covered_by_batch_traces(
         covered.update(trace.claim_ids)
     assert covered == {c.claim_id for c in claims}
 
-    # retrieve: 1 witness + 8 per-claim + overflow batches
-    assert mock_retrieval.retrieve.await_count == 1 + len(prosecutor_traces)
+    judge_traces = [
+        t for t in result.retrieval_traces if t.stage == EvidenceOrigin.JUDGE
+    ]
+    # retrieve: 1 witness + prosecutor traces + judge traces
+    assert mock_retrieval.retrieve.await_count == 1 + len(prosecutor_traces) + len(
+        judge_traces
+    )
 
 
 @pytest.mark.asyncio
@@ -563,7 +573,10 @@ async def test_per_claim_empty_retrieval_warns(
     mock_revise.return_value = "Final"
 
     result = await TribunalOrchestrator().run("Question?")
-    assert any(w.code == WARNING_RETRIEVAL_FAILED for w in result.validation_warnings)
+    assert any(w.code == WARNING_EMPTY_RETRIEVAL for w in result.validation_warnings)
+    assert not any(
+        w.code == WARNING_RETRIEVAL_FAILED for w in result.validation_warnings
+    )
 
 
 @pytest.mark.asyncio

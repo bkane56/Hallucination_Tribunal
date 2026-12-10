@@ -1,0 +1,19 @@
+{
+  "name": "partial",
+  "claim_id": "claim-1",
+  "claim_text": "External APIs require approval and may be used in production without review.",
+  "expected_verdict": "Partially Supported",
+  "judge_evidence": [
+    {
+      "chunk_id": "partial-chunk",
+      "text": "External APIs require prior approval from security."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Partially Supported",
+    "confidence": 0.7,
+    "relevance": "on_topic",
+    "explanation": "Approval requirement is supported; the claim that production use needs no review is not supported by the cited evidence.",
+    "supporting_sources": ["partial-chunk"]
+  }
+}

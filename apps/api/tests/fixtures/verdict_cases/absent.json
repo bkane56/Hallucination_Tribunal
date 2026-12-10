@@ -1,0 +1,19 @@
+{
+  "name": "absent",
+  "claim_id": "claim-1",
+  "claim_text": "Weekend deployments require two approvals.",
+  "expected_verdict": "Unsupported",
+  "judge_evidence": [
+    {
+      "chunk_id": "weekend-policy",
+      "text": "Weekend production deployments may proceed after a single change-manager approval. A second approval is not required."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Unsupported",
+    "confidence": 0.7,
+    "relevance": "on_topic",
+    "explanation": "On-topic weekend deployment policy was examined and does not substantiate a two-approval requirement.",
+    "supporting_sources": []
+  }
+}
