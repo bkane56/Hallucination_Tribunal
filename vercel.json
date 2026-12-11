@@ -6,5 +6,12 @@
       "routePrefix": "/",
       "framework": "nextjs"
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "develop": true
+    }
   }
 }
