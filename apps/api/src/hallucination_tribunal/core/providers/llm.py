@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 
+class OllamaModelUnavailableError(Exception):
+    """Operational failure: the configured Ollama model is not available."""
+
+
 class LLMProvider(ABC):
     @abstractmethod
     async def generate(

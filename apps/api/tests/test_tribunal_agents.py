@@ -1,10 +1,8 @@
-import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from hallucination_tribunal.models.domain import (
-    Citation,
     Claim,
     JudgeVerdict,
     ProsecutorObjection,
@@ -157,15 +155,79 @@ async def test_generate_verdicts(mock_llm, sources):
 @patch("hallucination_tribunal.tribunal.agents._call_llm_with_retry", new_callable=AsyncMock)
 async def test_revise_final_answer(mock_llm):
     witness = WitnessAnswer(answer_text="Original answer.", citations=[])
+    sources = [
+        RetrievedSource(
+            chunk_id="s1",
+            document_id="d1",
+            filename="policy.md",
+            text="Approval is required for external APIs.",
+            similarity_score=0.9,
+        )
+    ]
     verdicts = [
         JudgeVerdict(
             claim_id="c1",
             verdict=Verdict.SUPPORTED,
             confidence=0.9,
             explanation="ok",
+            supporting_sources=["s1"],
         )
     ]
-    claims = [Claim(claim_id="c1", claim_text="Original answer.", extracted_from_sentence="")]
-    mock_llm.return_value = {"final_answer": "Revised answer with citation [Policy, p. 1]"}
-    result = await revise_final_answer(witness, verdicts, claims)
-    assert "Revised answer" in result
+    claims = [
+        Claim(
+            claim_id="c1",
+            claim_text="Approval is required for external APIs.",
+            extracted_from_sentence="",
+        )
+    ]
+
+    async def llm_side_effect(prompt_name, user_content, schema):
+        if prompt_name == "final_revision":
+            return {
+                "final_answer": (
+                    "Approval is required for external APIs. [policy.md]"
+                ),
+                "citation_chunk_ids": ["s1"],
+            }
+        if prompt_name == "claim_extraction":
+            return {
+                "claims": [
+                    {
+                        "claim_text": "Approval is required for external APIs.",
+                        "claim_type": "factual",
+                        "cited_sources": ["s1"],
+                        "extracted_from_sentence": (
+                            "Approval is required for external APIs."
+                        ),
+                    }
+                ]
+            }
+        if prompt_name == "revision_semantic_assessment":
+            import re
+
+            ids = re.findall(r'"revised_claim_id":\s*"([^"]+)"', user_content)
+            return {
+                "extraction_coverage": {
+                    "status": "complete",
+                    "omitted_assertions": [],
+                    "misclassified_claim_ids": [],
+                    "rationale": "mock complete",
+                },
+                "assessments": [
+                    {
+                        "revised_claim_id": rid,
+                        "docket_claim_ids": ["c1"],
+                        "evidence_chunk_ids": ["s1"],
+                        "outcome": "supported_by_evidence",
+                        "rationale": "mock supported",
+                    }
+                    for rid in ids
+                ],
+            }
+        raise AssertionError(f"Unexpected prompt {prompt_name}")
+
+    mock_llm.side_effect = llm_side_effect
+    result = await revise_final_answer(
+        witness, verdicts, claims, sources=sources
+    )
+    assert "Approval is required" in result

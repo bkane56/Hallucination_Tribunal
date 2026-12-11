@@ -5,6 +5,7 @@ import { api } from "@/lib/api/client";
 import type { TribunalResult } from "@/lib/types";
 import { formatReliability, verdictColor } from "@/lib/utils";
 import { ClaimDocket } from "./ClaimDocket";
+import { FinalRuling } from "./FinalRuling";
 import { ValidationWarnings } from "./ValidationWarnings";
 
 export function TribunalPanel() {
@@ -117,7 +118,11 @@ export function TribunalPanel() {
             )}
           </section>
 
-          <ValidationWarnings warnings={result.validation_warnings ?? []} />
+          <ValidationWarnings
+            warnings={(result.validation_warnings ?? []).filter(
+              (w) => !w.code.startsWith("REVISION_")
+            )}
+          />
 
           <ClaimDocket
             claims={result.claims}
@@ -127,10 +132,10 @@ export function TribunalPanel() {
             evidenceCatalog={result.evidence_catalog}
           />
 
-          <section className="rounded-lg border border-paper-line bg-ivory p-4">
-            <h3 className="mb-2 font-semibold">Final Ruling</h3>
-            <p className="text-sm whitespace-pre-wrap">{result.final_answer}</p>
-          </section>
+          <FinalRuling
+            finalAnswer={result.final_answer}
+            validationWarnings={result.validation_warnings}
+          />
         </>
       )}
     </div>

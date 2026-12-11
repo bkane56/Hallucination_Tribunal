@@ -99,12 +99,16 @@ async def test_v1_orchestrator_retrieves_once_and_shares_sources(
     assert mock_objections.await_args.args[2] == sources
     assert mock_verdicts.await_args.args[3] == sources
 
-    # revise_final_answer still receives no evidence texts in V1
+    # Phase E: revision receives Witness sources for grounding even on V1 path.
     assert mock_revise.await_args.args == (
         mock_witness.return_value,
         mock_verdicts.return_value,
         mock_claims.return_value,
     )
+    revise_kwargs = mock_revise.await_args.kwargs or {}
+    assert revise_kwargs.get("sources") == sources
+    assert revise_kwargs.get("catalog") is None
+    assert revise_kwargs.get("collect_warnings") is not None
 
     assert result.retrieved_sources == sources
     assert result.retrieval_traces == []

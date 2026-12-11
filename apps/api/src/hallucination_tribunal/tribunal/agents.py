@@ -50,6 +50,8 @@ logger = get_logger(__name__)
 
 def _operational_llm_error_types() -> tuple[type[BaseException], ...]:
     """Expected Judge LLM transport/provider failures (not programming bugs)."""
+    from hallucination_tribunal.core.providers.llm import OllamaModelUnavailableError
+
     errors: list[type[BaseException]] = [
         TimeoutError,
         ConnectionError,
@@ -58,6 +60,7 @@ def _operational_llm_error_types() -> tuple[type[BaseException], ...]:
         httpx.TimeoutException,
         httpx.TransportError,
         httpx.HTTPError,
+        OllamaModelUnavailableError,
         json.JSONDecodeError,
         ValidationError,
         KeyError,
@@ -526,16 +529,42 @@ async def revise_final_answer(
     witness: WitnessAnswer,
     verdicts: list[JudgeVerdict],
     claims: list[Claim],
+    *,
+    catalog: EvidenceCatalog | None = None,
+    sources: list[RetrievedSource] | None = None,
+    document_ids: list[str] | None = None,
+    collect_warnings: list[ValidationWarning] | None = None,
+    max_correction_passes: int | None = None,
 ) -> str:
-    claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
-    verdicts_text = json.dumps(
-        [v.model_dump(mode="json") for v in verdicts], indent=2
+    """Produce a grounded Final Ruling with bounded correction and O4 fallback.
+
+    Keyword evidence inputs are additive. Callers may still invoke with the
+    legacy positional ``(witness, verdicts, claims)`` signature; when no
+    sources/catalog are supplied, revision uses an empty evidence pool and
+    falls back conservatively rather than returning the unverified Witness text.
+    """
+    from hallucination_tribunal.constants.tribunal import (
+        MAX_REVISION_CORRECTION_PASSES,
     )
-    user_content = (
-        f"Original Witness Answer:\n{witness.answer_text}\n\n"
-        f"Claims:\n{claims_text}\n\n"
-        f"Judge Verdicts:\n{verdicts_text}"
+    from hallucination_tribunal.tribunal.revision import (
+        REVISION_OPERATIONAL_ERRORS,
+        run_grounded_revision,
     )
-    schema = load_prompt("final_revision")["output_schema"]
-    data = await _call_llm_with_retry("final_revision", user_content, schema)
-    return data.get("final_answer", witness.answer_text)
+
+    outcome = await run_grounded_revision(
+        witness=witness,
+        verdicts=verdicts,
+        claims=claims,
+        catalog=catalog,
+        sources=sources,
+        document_ids=document_ids,
+        collect_warnings=collect_warnings,
+        call_llm=_call_llm_with_retry,
+        max_correction_passes=(
+            MAX_REVISION_CORRECTION_PASSES
+            if max_correction_passes is None
+            else max_correction_passes
+        ),
+        operational_errors=REVISION_OPERATIONAL_ERRORS,
+    )
+    return outcome.final_answer

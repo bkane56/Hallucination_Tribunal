@@ -7,7 +7,10 @@ from typing import Any
 import httpx
 
 from hallucination_tribunal.core.config import get_settings
-from hallucination_tribunal.core.providers.llm import LLMProvider
+from hallucination_tribunal.core.providers.llm import (
+    LLMProvider,
+    OllamaModelUnavailableError,
+)
 
 
 class OllamaLLMProvider(LLMProvider):
@@ -47,7 +50,7 @@ class OllamaLLMProvider(LLMProvider):
         response = await client.post(f"{self.base_url}/api/chat", json=payload)
         if response.status_code == 404:
             detail = response.text.strip() or "model not found"
-            raise RuntimeError(
+            raise OllamaModelUnavailableError(
                 f"Ollama model '{self.model}' is not available ({detail}). "
                 f"Run `ollama list` and set OLLAMA_MODEL to an installed model, "
                 f"or pull it with `ollama pull {self.model}`."

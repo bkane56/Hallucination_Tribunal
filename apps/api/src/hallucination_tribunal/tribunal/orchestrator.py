@@ -59,11 +59,14 @@ logger = get_logger(__name__)
 
 def _operational_retrieval_error_types() -> tuple[type[BaseException], ...]:
     """Expected provider/transport failures; programming bugs are not included."""
+    from hallucination_tribunal.core.providers.llm import OllamaModelUnavailableError
+
     errors: list[type[BaseException]] = [
         TimeoutError,
         ConnectionError,
         OSError,
-        RuntimeError,  # Ollama embedding/LLM helpers raise RuntimeError on provider failure
+        RuntimeError,
+        OllamaModelUnavailableError,
         httpx.TimeoutException,
         httpx.TransportError,
         httpx.HTTPError,
@@ -335,7 +338,16 @@ class TribunalOrchestrator:
             latency_ms=round((time.perf_counter() - judge_start) * 1000, 2),
         )
 
-        final_answer = await revise_final_answer(witness, verdicts, claims)
+        # Phase E: grounded revision with catalog (independent) or Witness sources (V1).
+        final_answer = await revise_final_answer(
+            witness,
+            verdicts,
+            claims,
+            catalog=evidence_catalog,
+            sources=sources,
+            document_ids=document_ids,
+            collect_warnings=validation_warnings,
+        )
         reliability = compute_reliability_score(verdicts)
         overall = compute_overall_verdict(verdicts)
 

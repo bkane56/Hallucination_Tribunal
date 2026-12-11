@@ -39,7 +39,7 @@ const baseResult = {
   judge_verdict: [
     {
       claim_id: "claim-1",
-      verdict: "Supported",
+      verdict: "Supported" as const,
       confidence: 0.9,
       explanation: "Supported",
       supporting_sources: ["policy.md"],
@@ -128,5 +128,67 @@ describe("TribunalPanel", () => {
     expect(screen.getByText("UNAUTHORIZED_CHUNK_ID")).toBeInTheDocument();
     expect(screen.getByText(/chunk_id: fabricated/)).toBeInTheDocument();
     expect(screen.getByText(/claim_id: claim-1/)).toBeInTheDocument();
+  });
+
+  it("shows revision fallback notice under Final Ruling", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({
+      ...baseResult,
+      final_answer: "Conservative Final Ruling (validated supported information only):",
+      validation_warnings: [
+        {
+          code: "REVISION_CONSERVATIVE_FALLBACK",
+          message: "Applied conservative supported-only fallback (O4)",
+        },
+      ],
+    });
+    render(<TribunalPanel />);
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "fallback?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /Conservative fallback applied/
+    );
+    expect(screen.getByLabelText("Revision notices")).toBeInTheDocument();
+    expect(screen.getByText("REVISION_CONSERVATIVE_FALLBACK")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Validation Warnings")).not.toBeInTheDocument();
+  });
+
+  it("keeps general warnings in the panel and revision warnings only under Final Ruling", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({
+      ...baseResult,
+      validation_warnings: [
+        {
+          code: "UNKNOWN_CHUNK_ID",
+          message: "Dropped witness citation",
+          chunk_id: "fabricated",
+        },
+        {
+          code: "REVISION_CORRECTION_APPLIED",
+          message:
+            "Initial revision contained ungrounded content; correction resolved those defects",
+        },
+      ],
+    });
+    render(<TribunalPanel />);
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "dedupe?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+
+    expect(
+      await screen.findByRole("button", { name: /Validation Warnings \(1\)/ })
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Validation Warnings \(1\)/ })
+    );
+    expect(screen.getByText("UNKNOWN_CHUNK_ID")).toBeInTheDocument();
+
+    const revisionNotices = screen.getByLabelText("Revision notices");
+    expect(revisionNotices).toHaveTextContent("REVISION_CORRECTION_APPLIED");
+    expect(revisionNotices).not.toHaveTextContent("UNKNOWN_CHUNK_ID");
+    expect(screen.getAllByText("REVISION_CORRECTION_APPLIED")).toHaveLength(1);
   });
 });
