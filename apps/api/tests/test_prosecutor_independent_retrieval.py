@@ -8,9 +8,11 @@ from hallucination_tribunal.constants.tribunal import (
     MAX_BATCH_RETRIEVAL_QUERIES,
     MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL,
     WARNING_EVIDENCE_CATALOG_CONFLICT,
+    WARNING_DUPLICATE_OBJECTION,
     WARNING_EMPTY_RETRIEVAL,
     WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
+    WARNING_PROSECUTOR_MALFORMED_OBJECTION,
     WARNING_RETRIEVAL_FAILED,
     WARNING_UNKNOWN_CHUNK_ID,
     WARNING_UNKNOWN_CLAIM_ID,
@@ -608,10 +610,11 @@ async def test_generate_objections_independent_malformed_entries(mock_llm):
         allowed_chunk_ids={"c1"},
         collect_warnings=warnings,
     )
-    assert len(objections) == 2
+    # Phase D: keep first objection per claim_id; duplicate is flagged, not remapped.
+    assert len(objections) == 1
     assert objections[0].contradicted_by_sources == []
-    assert objections[1].contradicted_by_sources == ["c1"]
-    assert any(w.code == "PROSECUTOR_MALFORMED_OBJECTION" for w in warnings)
+    assert any(w.code == WARNING_PROSECUTOR_MALFORMED_OBJECTION for w in warnings)
+    assert any(w.code == WARNING_DUPLICATE_OBJECTION for w in warnings)
 
 
 @pytest.mark.asyncio

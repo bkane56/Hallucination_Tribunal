@@ -210,7 +210,17 @@ class TribunalOrchestrator:
         )
 
         witness_start = time.perf_counter()
-        witness = await generate_witness_answer(question, sources)
+        if independent:
+            # Wire Witness citations into the run-level warning collector.
+            # Scope: Witness-authorized chunks + optional document_ids (no catalog yet).
+            witness = await generate_witness_answer(
+                question,
+                sources,
+                document_ids=document_ids,
+                collect_warnings=validation_warnings,
+            )
+        else:
+            witness = await generate_witness_answer(question, sources)
         logger.info(
             "witness_complete",
             latency_ms=round((time.perf_counter() - witness_start) * 1000, 2),
@@ -246,15 +256,22 @@ class TribunalOrchestrator:
                 top_k=top_k,
             )
             validation_warnings.extend(independent_warnings)
+            # Prosecutor may cite only evidence available in its labeled context,
+            # and those IDs must also exist in the run catalog (not catalog-only).
+            prosecutor_authorized = {
+                src.chunk_id
+                for src in [*context_witness_sources, *prosecutor_sources]
+            }
+            catalog_ids_pre_judge = set(catalog_builder.chunk_ids())
             objections = await generate_objections(
                 claims,
                 witness,
                 context_witness_sources,
                 prosecutor_sources=prosecutor_sources,
-                allowed_chunk_ids={
-                    src.chunk_id
-                    for src in [*context_witness_sources, *prosecutor_sources]
-                },
+                allowed_chunk_ids=prosecutor_authorized & catalog_ids_pre_judge,
+                catalog_chunk_ids=catalog_ids_pre_judge,
+                catalog=catalog_builder.build(),
+                document_ids=document_ids,
                 collect_warnings=validation_warnings,
             )
         else:
@@ -283,6 +300,17 @@ class TribunalOrchestrator:
             retrieval_traces.extend(judge_traces)
             validation_warnings.extend(judge_warnings)
             evidence_catalog = catalog_builder.build()
+            # Judge authorized set = evidence shown in Judge context ∩ catalog.
+            # Catalog membership alone is not sufficient (no cross-agent borrow).
+            judge_context_ids = {
+                src.chunk_id
+                for src in [
+                    *context_witness_sources,
+                    *prosecutor_sources,
+                    *judge_sources,
+                ]
+            }
+            catalog_ids = set(evidence_catalog.items.keys())
             verdicts = await generate_verdicts(
                 claims,
                 objections,
@@ -291,7 +319,10 @@ class TribunalOrchestrator:
                 judge_sources=judge_sources,
                 witness_sources=context_witness_sources,
                 prosecutor_sources=prosecutor_sources,
-                allowed_chunk_ids=set(catalog_builder.chunk_ids()),
+                allowed_chunk_ids=judge_context_ids & catalog_ids,
+                catalog_chunk_ids=catalog_ids,
+                catalog=evidence_catalog,
+                document_ids=document_ids,
                 claim_search_status=claim_search_status,
                 collect_warnings=validation_warnings,
             )

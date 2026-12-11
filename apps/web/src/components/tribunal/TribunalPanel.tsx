@@ -5,6 +5,7 @@ import { api } from "@/lib/api/client";
 import type { TribunalResult } from "@/lib/types";
 import { formatReliability, verdictColor } from "@/lib/utils";
 import { ClaimDocket } from "./ClaimDocket";
+import { ValidationWarnings } from "./ValidationWarnings";
 
 export function TribunalPanel() {
   const [question, setQuestion] = useState("");
@@ -116,11 +117,14 @@ export function TribunalPanel() {
             )}
           </section>
 
+          <ValidationWarnings warnings={result.validation_warnings ?? []} />
+
           <ClaimDocket
             claims={result.claims}
             verdicts={result.judge_verdict}
             objections={result.prosecutor_objections}
             sources={result.retrieved_sources}
+            evidenceCatalog={result.evidence_catalog}
           />
 
           <section className="rounded-lg border border-paper-line bg-ivory p-4">

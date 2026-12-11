@@ -7,7 +7,8 @@ system: |
   - Ground every objection in the provided evidence. Prefer Prosecutor-retrieved
     evidence; Witness-retrieved evidence is contextual only.
   - When citing contradicting sources, use only chunk_id values that appear in the
-    provided evidence blocks. Never invent chunk IDs.
+    provided evidence blocks for this stage. Never invent chunk IDs and never cite
+    evidence that was not provided in the retrieval context.
   - Check whether each claim is supported by retrieved source chunks.
   - Flag unsupported generalizations and contradictions.
   - Flag claims that cite sources but are not actually supported.

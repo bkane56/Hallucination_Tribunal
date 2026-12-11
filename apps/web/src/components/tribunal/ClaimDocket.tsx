@@ -3,12 +3,13 @@
 import { Fragment, useMemo, useState } from "react";
 import type {
   Claim,
+  EvidenceCatalog,
   JudgeVerdict,
   ProsecutorObjection,
   RetrievedSource,
   Verdict,
 } from "@/lib/types";
-import { cn, verdictColor } from "@/lib/utils";
+import { cn, resolveSupportingEvidence, verdictColor } from "@/lib/utils";
 
 type SortKey = "verdict" | "confidence";
 
@@ -17,9 +18,16 @@ interface ClaimDocketProps {
   verdicts: JudgeVerdict[];
   objections: ProsecutorObjection[];
   sources: RetrievedSource[];
+  evidenceCatalog?: EvidenceCatalog | null;
 }
 
-export function ClaimDocket({ claims, verdicts, objections, sources }: ClaimDocketProps) {
+export function ClaimDocket({
+  claims,
+  verdicts,
+  objections,
+  sources,
+  evidenceCatalog = null,
+}: ClaimDocketProps) {
   const [sortKey, setSortKey] = useState<SortKey>("confidence");
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -27,12 +35,15 @@ export function ClaimDocket({ claims, verdicts, objections, sources }: ClaimDock
     return claims.map((claim) => {
       const verdict = verdicts.find((v) => v.claim_id === claim.claim_id);
       const objection = objections.find((o) => o.claim_id === claim.claim_id);
-      const evidence = sources
-        .filter((s) => verdict?.supporting_sources.includes(s.filename))
-        .slice(0, 2);
-      return { claim, verdict, objection, evidence };
+      const resolution = resolveSupportingEvidence(
+        sources,
+        verdict?.supporting_sources,
+        evidenceCatalog,
+        2
+      );
+      return { claim, verdict, objection, resolution };
     });
-  }, [claims, verdicts, objections, sources]);
+  }, [claims, verdicts, objections, sources, evidenceCatalog]);
 
   const sorted = useMemo(() => {
     const copy = [...rows];
@@ -88,7 +99,7 @@ export function ClaimDocket({ claims, verdicts, objections, sources }: ClaimDock
             </tr>
           </thead>
           <tbody>
-            {sorted.map(({ claim, verdict, objection, evidence }) => (
+            {sorted.map(({ claim, verdict, objection, resolution }) => (
               <Fragment key={claim.claim_id}>
                 <tr
                   className="border-b border-paper-line/60 cursor-pointer hover:bg-parchment/50"
@@ -111,7 +122,11 @@ export function ClaimDocket({ claims, verdicts, objections, sources }: ClaimDock
                     {verdict ? verdict.confidence.toFixed(2) : "—"}
                   </td>
                   <td className="px-2 py-2 max-w-xs">
-                    {evidence.map((e) => e.filename).join(", ") || "—"}
+                    {resolution.status === "resolved"
+                      ? resolution.evidence.map((e) => e.filename).join(", ")
+                      : resolution.status === "ambiguous"
+                        ? "Ambiguous evidence"
+                        : "—"}
                   </td>
                   <td className="px-2 py-2 max-w-xs">
                     {objection?.explanation ?? "—"}
@@ -128,12 +143,26 @@ export function ClaimDocket({ claims, verdicts, objections, sources }: ClaimDock
                         <strong>Original sentence:</strong>{" "}
                         {claim.extracted_from_sentence || claim.claim_text}
                       </p>
-                      {evidence.map((e) => (
-                        <p key={e.chunk_id} className="mt-2">
-                          <strong>Evidence:</strong> [{e.filename}
-                          {e.page_number ? `, p. ${e.page_number}` : ""}] {e.text}
+                      {resolution.status === "resolved" &&
+                        resolution.evidence.map((e) => (
+                          <p key={e.chunk_id} className="mt-2">
+                            <strong>Evidence:</strong> [{e.filename}
+                            {e.page_number ? `, p. ${e.page_number}` : ""}] {e.text}
+                          </p>
+                        ))}
+                      {resolution.status === "ambiguous" && (
+                        <p className="mt-2 text-slate-gray">
+                          Evidence unavailable: supporting reference matches multiple
+                          chunks.
                         </p>
-                      ))}
+                      )}
+                      {resolution.status === "unavailable" &&
+                        (verdict?.supporting_sources?.length ?? 0) > 0 && (
+                          <p className="mt-2 text-slate-gray">
+                            Evidence unavailable: supporting reference could not be
+                            resolved.
+                          </p>
+                        )}
                       {objection && (
                         <p className="mt-2">
                           <strong>Prosecutor objection:</strong> {objection.explanation}

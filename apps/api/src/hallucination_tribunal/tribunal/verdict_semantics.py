@@ -1,4 +1,8 @@
-"""Phase C: mechanical D2 verdict gates (deterministic; semantic assessment is Judge LLM)."""
+"""Phase C/D: mechanical D2 verdict gates (deterministic; semantic assessment is Judge LLM).
+
+Citation membership/authorization is handled by ``tribunal.validation`` before gates run.
+Gates enforce retrieval adequacy, overflow policy, relevance, and missing-citation NEE.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,9 @@ from enum import Enum
 from hallucination_tribunal.constants.tribunal import (
     WARNING_EMPTY_RETRIEVAL,
     WARNING_EVIDENCE_RELEVANCE_UNCERTAIN,
+    WARNING_MISSING_CITATION,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
     WARNING_RETRIEVAL_FAILED,
-    WARNING_UNKNOWN_CHUNK_ID,
 )
 from hallucination_tribunal.models.domain import (
     JudgeVerdict,
@@ -90,15 +94,14 @@ def apply_mechanical_verdict_gates(
     verdict: JudgeVerdict,
     *,
     search_status: ClaimSearchStatus,
-    allowed_chunk_ids: set[str],
     relevance: str | None = None,
     warnings: list[ValidationWarning] | None = None,
     emit_status_warning: bool = False,
 ) -> JudgeVerdict:
-    """Apply deterministic D2 gates. Prefer NEE over manufactured support/conflict.
+    """Apply deterministic D2 gates after citation validation.
 
-    ``emit_status_warning`` defaults to False so orchestrator-recorded EMPTY/FAILED
-    warnings are not duplicated by the gate.
+    ``supporting_sources`` are expected to already be agent-authorized and
+    catalog-valid. Gates do not re-authorize or remap chunk IDs.
     """
     if search_status in {ClaimSearchStatus.EMPTY, ClaimSearchStatus.FAILED}:
         if emit_status_warning and warnings is not None:
@@ -131,7 +134,6 @@ def apply_mechanical_verdict_gates(
 
     normalized_relevance = normalize_relevance(relevance)
 
-    # Overflow batch retain does not prove per-claim search adequacy.
     if (
         search_status == ClaimSearchStatus.OVERFLOW_UNVERIFIED
         and verdict.verdict == Verdict.UNSUPPORTED
@@ -150,7 +152,6 @@ def apply_mechanical_verdict_gates(
             ),
         )
 
-    # Off-topic or uncertain relevance cannot sustain any confident verdict.
     if normalized_relevance in {RELEVANCE_OFF_TOPIC, RELEVANCE_UNCERTAIN}:
         return _force_nee(
             verdict,
@@ -166,7 +167,6 @@ def apply_mechanical_verdict_gates(
             ),
         )
 
-    # Unsupported requires explicit on-topic relevance (confident lack of support).
     if (
         verdict.verdict == Verdict.UNSUPPORTED
         and normalized_relevance != RELEVANCE_ON_TOPIC
@@ -185,56 +185,21 @@ def apply_mechanical_verdict_gates(
             ),
         )
 
-    valid_cites = [
-        chunk_id
-        for chunk_id in verdict.supporting_sources
-        if chunk_id in allowed_chunk_ids
-    ]
-    dropped = [
-        chunk_id
-        for chunk_id in verdict.supporting_sources
-        if chunk_id not in allowed_chunk_ids
-    ]
-    if dropped and warnings is not None:
-        for chunk_id in dropped:
-            warnings.append(
-                ValidationWarning(
-                    code=WARNING_UNKNOWN_CHUNK_ID,
-                    message=(
-                        "Dropped Judge supporting_sources entry not present in "
-                        f"authorized catalog: {chunk_id!r}"
-                    ),
-                    claim_id=verdict.claim_id,
-                    chunk_id=chunk_id,
-                )
-            )
-
-    if verdict.verdict in _SUPPORT_OR_CONFLICT and not valid_cites:
-        if warnings is not None:
-            warnings.append(
-                ValidationWarning(
-                    code=WARNING_UNKNOWN_CHUNK_ID,
-                    message=(
-                        f"Verdict {verdict.verdict.value} for claim {verdict.claim_id} "
-                        "lacked valid catalog citations; forced Not Enough Evidence"
-                    ),
-                    claim_id=verdict.claim_id,
-                )
-            )
-        return verdict.model_copy(
-            update={
-                "verdict": Verdict.NOT_ENOUGH_EVIDENCE,
-                "supporting_sources": [],
-                "explanation": (
-                    f"{verdict.explanation} "
-                    "[Mechanical gate: support/conflict verdict without valid "
-                    "cited chunk_id; Not Enough Evidence.]"
-                ).strip(),
-            }
+    if verdict.verdict in _SUPPORT_OR_CONFLICT and not verdict.supporting_sources:
+        return _force_nee(
+            verdict,
+            explanation_suffix=(
+                "[Mechanical gate: support/conflict verdict without valid "
+                "authorized citation; Not Enough Evidence.]"
+            ),
+            warnings=warnings,
+            warning_code=WARNING_MISSING_CITATION,
+            warning_message=(
+                f"Verdict {verdict.verdict.value} for claim {verdict.claim_id} "
+                "lacked valid authorized citations; forced Not Enough Evidence"
+            ),
         )
 
-    if valid_cites != list(verdict.supporting_sources):
-        return verdict.model_copy(update={"supporting_sources": valid_cites})
     return verdict
 
 

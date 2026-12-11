@@ -14,6 +14,7 @@ from hallucination_tribunal.constants.tribunal import (
     WARNING_EVIDENCE_RELEVANCE_UNCERTAIN,
     WARNING_JUDGE_LLM_FAILED,
     WARNING_JUDGE_MALFORMED_VERDICT,
+    WARNING_MISSING_CITATION,
     WARNING_MISSING_VERDICT,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
     WARNING_RETRIEVAL_FAILED,
@@ -80,7 +81,6 @@ def test_empty_search_forces_nee_without_duplicate_warning_by_default():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.SUPPORTED, sources=["chunk-a"]),
         search_status=ClaimSearchStatus.EMPTY,
-        allowed_chunk_ids={"chunk-a"},
         warnings=warnings,
     )
     assert gated.verdict == Verdict.NOT_ENOUGH_EVIDENCE
@@ -93,7 +93,6 @@ def test_empty_search_can_emit_empty_retrieval_warning_when_requested():
     apply_mechanical_verdict_gates(
         _verdict(label=Verdict.SUPPORTED, sources=["chunk-a"]),
         search_status=ClaimSearchStatus.EMPTY,
-        allowed_chunk_ids={"chunk-a"},
         warnings=warnings,
         emit_status_warning=True,
     )
@@ -105,7 +104,6 @@ def test_failed_search_forces_nee():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.CONTRADICTED, sources=["chunk-a"]),
         search_status=ClaimSearchStatus.FAILED,
-        allowed_chunk_ids={"chunk-a"},
         warnings=warnings,
         emit_status_warning=True,
     )
@@ -118,7 +116,6 @@ def test_overflow_unverified_unsupported_becomes_nee():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.UNSUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.OVERFLOW_UNVERIFIED,
-        allowed_chunk_ids={"chunk-a"},
         relevance=RELEVANCE_ON_TOPIC,
         warnings=warnings,
     )
@@ -132,7 +129,6 @@ def test_overflow_unverified_supported_with_valid_cite_preserved():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.SUPPORTED, sources=["chunk-a"]),
         search_status=ClaimSearchStatus.OVERFLOW_UNVERIFIED,
-        allowed_chunk_ids={"chunk-a"},
         relevance=RELEVANCE_ON_TOPIC,
     )
     assert gated.verdict == Verdict.SUPPORTED
@@ -144,7 +140,6 @@ def test_off_topic_relevance_forces_nee():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.UNSUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.ADEQUATE,
-        allowed_chunk_ids={"chunk-a"},
         relevance=RELEVANCE_OFF_TOPIC,
         warnings=warnings,
     )
@@ -157,7 +152,6 @@ def test_unsupported_without_on_topic_relevance_forces_nee():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.UNSUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.ADEQUATE,
-        allowed_chunk_ids={"chunk-a"},
         relevance=None,
         warnings=warnings,
     )
@@ -165,47 +159,41 @@ def test_unsupported_without_on_topic_relevance_forces_nee():
     assert any(w.code == WARNING_EVIDENCE_RELEVANCE_UNCERTAIN for w in warnings)
 
 
-def test_support_without_valid_citation_forces_nee():
+def test_support_without_citation_forces_nee_missing_citation():
     warnings: list[ValidationWarning] = []
     gated = apply_mechanical_verdict_gates(
-        _verdict(label=Verdict.SUPPORTED, sources=["invented"]),
+        _verdict(label=Verdict.SUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.ADEQUATE,
-        allowed_chunk_ids={"real-chunk"},
         relevance=RELEVANCE_ON_TOPIC,
         warnings=warnings,
     )
     assert gated.verdict == Verdict.NOT_ENOUGH_EVIDENCE
     assert gated.supporting_sources == []
-    assert any(w.code == WARNING_UNKNOWN_CHUNK_ID for w in warnings)
+    assert any(w.code == WARNING_MISSING_CITATION for w in warnings)
 
 
 def test_unsupported_allows_empty_citations_when_on_topic_and_adequate():
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.UNSUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.ADEQUATE,
-        allowed_chunk_ids={"chunk-a"},
         relevance=RELEVANCE_ON_TOPIC,
     )
     assert gated.verdict == Verdict.UNSUPPORTED
     assert gated.supporting_sources == []
 
 
-def test_valid_cites_preserved_and_invalid_dropped():
-    warnings: list[ValidationWarning] = []
+def test_partial_with_prevalidated_cites_preserved():
     gated = apply_mechanical_verdict_gates(
         _verdict(
             label=Verdict.PARTIALLY_SUPPORTED,
-            sources=["good", "bad"],
+            sources=["good"],
             explanation="Approval supported; production carve-out missing.",
         ),
         search_status=ClaimSearchStatus.ADEQUATE,
-        allowed_chunk_ids={"good"},
         relevance=RELEVANCE_ON_TOPIC,
-        warnings=warnings,
     )
     assert gated.verdict == Verdict.PARTIALLY_SUPPORTED
     assert gated.supporting_sources == ["good"]
-    assert any(w.chunk_id == "bad" for w in warnings)
 
 
 @pytest.mark.asyncio
@@ -291,6 +279,7 @@ async def test_explicit_empty_allowed_chunk_ids_does_not_fallback(mock_llm):
     assert verdicts[0].verdict == Verdict.NOT_ENOUGH_EVIDENCE
     assert verdicts[0].supporting_sources == []
     assert any(w.code == WARNING_UNKNOWN_CHUNK_ID for w in warnings)
+    assert any(w.code == WARNING_MISSING_CITATION for w in warnings)
 
 
 @pytest.mark.asyncio

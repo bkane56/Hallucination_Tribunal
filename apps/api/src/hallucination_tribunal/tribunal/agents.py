@@ -14,12 +14,12 @@ from hallucination_tribunal.constants.tribunal import (
     WARNING_JUDGE_LLM_FAILED,
     WARNING_JUDGE_MALFORMED_VERDICT,
     WARNING_MISSING_VERDICT,
-    WARNING_UNKNOWN_CHUNK_ID,
-    WARNING_UNKNOWN_CLAIM_ID,
+    WARNING_PROSECUTOR_LLM_FAILED,
 )
 from hallucination_tribunal.models.domain import (
     Citation,
     Claim,
+    EvidenceCatalog,
     JudgeVerdict,
     ProsecutorObjection,
     RetrievedSource,
@@ -32,6 +32,12 @@ from hallucination_tribunal.tribunal.prompts import (
     format_judge_context,
     format_prosecutor_context,
     load_prompt,
+)
+from hallucination_tribunal.tribunal.validation import (
+    authorized_chunk_ids_from_sources,
+    validate_citation_ids,
+    validate_claim_id,
+    validate_prosecutor_objections,
 )
 from hallucination_tribunal.tribunal.verdict_semantics import (
     ClaimSearchStatus,
@@ -104,6 +110,10 @@ async def _call_llm_with_retry(
 async def generate_witness_answer(
     question: str,
     sources: list[RetrievedSource],
+    *,
+    catalog: EvidenceCatalog | None = None,
+    document_ids: list[str] | None = None,
+    collect_warnings: list[ValidationWarning] | None = None,
 ) -> WitnessAnswer:
     if not sources:
         return WitnessAnswer(
@@ -117,15 +127,42 @@ async def generate_witness_answer(
     schema = load_prompt("witness")["output_schema"]
 
     data = await _call_llm_with_retry("witness", user_content, schema)
-    citations = [
-        Citation(
-            document_name=c.get("document_name", ""),
-            page_number=c.get("page_number"),
-            section_title=c.get("section_title"),
-            chunk_id=c.get("chunk_id"),
+    authorized = authorized_chunk_ids_from_sources(sources)
+    catalog_ids = set(catalog.items.keys()) if catalog is not None else None
+    citations: list[Citation] = []
+    for c in data.get("citations") or []:
+        if not isinstance(c, dict):
+            continue
+        raw_chunk = c.get("chunk_id")
+        if raw_chunk is None or raw_chunk == "":
+            citations.append(
+                Citation(
+                    document_name=c.get("document_name", ""),
+                    page_number=c.get("page_number"),
+                    section_title=c.get("section_title"),
+                    chunk_id=None,
+                )
+            )
+            continue
+        valid = validate_citation_ids(
+            [raw_chunk],
+            authorized_chunk_ids=authorized,
+            catalog_chunk_ids=catalog_ids,
+            catalog=catalog,
+            document_ids=document_ids,
+            field_name="witness_citations",
+            warnings=collect_warnings,
+            # Independent path collectors must not skip catalog membership.
+            require_catalog_membership=collect_warnings is not None,
         )
-        for c in data.get("citations", [])
-    ]
+        citations.append(
+            Citation(
+                document_name=c.get("document_name", ""),
+                page_number=c.get("page_number"),
+                section_title=c.get("section_title"),
+                chunk_id=valid[0] if valid else None,
+            )
+        )
     return WitnessAnswer(
         answer_text=data.get("answer_text", ""),
         citations=citations,
@@ -168,13 +205,15 @@ async def generate_objections(
     *,
     prosecutor_sources: list[RetrievedSource] | None = None,
     allowed_chunk_ids: set[str] | None = None,
+    catalog_chunk_ids: set[str] | None = None,
+    catalog: EvidenceCatalog | None = None,
+    document_ids: list[str] | None = None,
     collect_warnings: list[ValidationWarning] | None = None,
 ) -> list[ProsecutorObjection]:
     """Generate Prosecutor objections.
 
     When ``prosecutor_sources`` is provided (independent retrieval), evidence is
-    labeled by origin. Unknown claim/chunk IDs are dropped with warnings rather
-    than silently remapped into fabricated support.
+    labeled by origin. Claim/chunk IDs are validated centrally; never remapped.
     """
     if not claims:
         return []
@@ -184,15 +223,18 @@ async def generate_objections(
             witness_sources=sources,
             prosecutor_sources=prosecutor_sources,
         )
-        evidence_chunk_ids = {
-            src.chunk_id for src in [*sources, *prosecutor_sources]
-        }
+        default_authorized = authorized_chunk_ids_from_sources(
+            [*sources, *prosecutor_sources]
+        )
     else:
         context = format_context(sources)
-        evidence_chunk_ids = {src.chunk_id for src in sources}
+        default_authorized = authorized_chunk_ids_from_sources(sources)
 
+    # None = derive; explicit empty set = no authorized citation IDs.
     if allowed_chunk_ids is not None:
         evidence_chunk_ids = set(allowed_chunk_ids)
+    else:
+        evidence_chunk_ids = default_authorized
 
     claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
     user_content = (
@@ -207,94 +249,50 @@ async def generate_objections(
     except (json.JSONDecodeError, ValidationError, KeyError, TypeError, ValueError) as exc:
         if not independent:
             raise
-        logger.warning("prosecutor_llm_failed", error=str(exc))
+        logger.warning(
+            "prosecutor_llm_failed",
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
         if collect_warnings is not None:
             collect_warnings.append(
                 ValidationWarning(
-                    code="PROSECUTOR_LLM_FAILED",
-                    message=f"Prosecutor LLM failed after retry: {exc}",
+                    code=WARNING_PROSECUTOR_LLM_FAILED,
+                    message=f"Prosecutor LLM failed after retry: {type(exc).__name__}",
                 )
             )
         return []
 
+    if independent:
+        return validate_prosecutor_objections(
+            data.get("objections"),
+            known_claim_ids={c.claim_id for c in claims},
+            authorized_chunk_ids=evidence_chunk_ids,
+            catalog_chunk_ids=catalog_chunk_ids,
+            catalog=catalog,
+            document_ids=document_ids,
+            warnings=collect_warnings,
+            require_catalog_membership=True,
+        )
+
+    # V1 path: preserve legacy claim_id fallback and source coercion.
     claim_ids = {c.claim_id for c in claims}
     objections: list[ProsecutorObjection] = []
     default_claim_id = claims[0].claim_id
-
     for item in data.get("objections") or []:
-        if independent and not isinstance(item, dict):
-            if collect_warnings is not None:
-                collect_warnings.append(
-                    ValidationWarning(
-                        code="PROSECUTOR_MALFORMED_OBJECTION",
-                        message="Skipped non-object prosecutor objection entry",
-                    )
-                )
-            continue
-
         if not isinstance(item, dict):
             continue
-
         claim_id = item.get("claim_id") or ""
-        if independent:
-            if claim_id not in claim_ids:
-                if collect_warnings is not None:
-                    collect_warnings.append(
-                        ValidationWarning(
-                            code=WARNING_UNKNOWN_CLAIM_ID,
-                            message=(
-                                f"Dropped objection with unknown claim_id={claim_id!r}"
-                            ),
-                            claim_id=claim_id or None,
-                        )
-                    )
-                continue
-            raw_sources = item.get("contradicted_by_sources")
-            if raw_sources is None:
-                filtered_sources: list[Any] = []
-            elif not isinstance(raw_sources, list):
-                filtered_sources = []
-                if collect_warnings is not None:
-                    collect_warnings.append(
-                        ValidationWarning(
-                            code="PROSECUTOR_MALFORMED_OBJECTION",
-                            message="contradicted_by_sources was not a list; coerced to []",
-                            claim_id=claim_id,
-                        )
-                    )
-            else:
-                filtered_sources = []
-                for source_id in raw_sources:
-                    if not isinstance(source_id, str):
-                        continue
-                    if source_id in evidence_chunk_ids:
-                        filtered_sources.append(source_id)
-                    elif collect_warnings is not None:
-                        collect_warnings.append(
-                            ValidationWarning(
-                                code=WARNING_UNKNOWN_CHUNK_ID,
-                                message=(
-                                    "Dropped contradicted_by_sources entry not present "
-                                    f"in authorized evidence: {source_id!r}"
-                                ),
-                                claim_id=claim_id,
-                                chunk_id=source_id,
-                            )
-                        )
-        else:
-            # V1 path: preserve legacy claim_id fallback and source coercion.
-            claim_id = claim_id or default_claim_id
-            filtered_sources = item.get("contradicted_by_sources")
-
+        claim_id = claim_id if claim_id in claim_ids else default_claim_id
         objections.append(
             ProsecutorObjection.model_validate(
                 {
                     "objection_id": str(uuid4()),
-                    "claim_id": claim_id,
+                    "claim_id": claim_id or default_claim_id,
                     "objection_type": item.get("objection_type", "unsupported"),
                     "explanation": item.get("explanation", ""),
                     "missing_evidence": item.get("missing_evidence"),
-                    "contradicted_by_sources": filtered_sources,
+                    "contradicted_by_sources": item.get("contradicted_by_sources"),
                 }
             )
         )
@@ -311,13 +309,16 @@ async def generate_verdicts(
     witness_sources: list[RetrievedSource] | None = None,
     prosecutor_sources: list[RetrievedSource] | None = None,
     allowed_chunk_ids: set[str] | None = None,
+    catalog_chunk_ids: set[str] | None = None,
+    catalog: EvidenceCatalog | None = None,
+    document_ids: list[str] | None = None,
     claim_search_status: dict[str, ClaimSearchStatus] | None = None,
     collect_warnings: list[ValidationWarning] | None = None,
 ) -> list[JudgeVerdict]:
     """Generate Judge verdicts.
 
     Independent path (``judge_sources`` provided): labeled multi-agent evidence,
-    no silent claim-ID remap, one verdict per claim, D2 mechanical gates.
+    no silent claim-ID remap, one verdict per claim, citation validation + D2 gates.
     V1 path preserves legacy claim-ID fallback behavior.
     """
     if not claims:
@@ -325,26 +326,24 @@ async def generate_verdicts(
 
     independent = judge_sources is not None
     if independent:
+        wit_ctx = witness_sources if witness_sources is not None else sources
+        pros_ctx = prosecutor_sources or []
+        judge_ctx = judge_sources or []
         context = format_judge_context(
-            witness_sources=witness_sources if witness_sources is not None else sources,
-            prosecutor_sources=prosecutor_sources or [],
-            judge_sources=judge_sources or [],
+            witness_sources=wit_ctx,
+            prosecutor_sources=pros_ctx,
+            judge_sources=judge_ctx,
         )
-        # None = derive from provided sources; explicit empty set = no authorized IDs.
+        # None = derive from evidence shown to Judge; explicit empty = none authorized.
         if allowed_chunk_ids is not None:
             evidence_chunk_ids = set(allowed_chunk_ids)
         else:
-            evidence_chunk_ids = {
-                src.chunk_id
-                for src in [
-                    *(witness_sources or []),
-                    *(prosecutor_sources or []),
-                    *(judge_sources or []),
-                ]
-            }
+            evidence_chunk_ids = authorized_chunk_ids_from_sources(
+                [*wit_ctx, *pros_ctx, *judge_ctx]
+            )
     else:
         context = format_context(sources)
-        evidence_chunk_ids = {src.chunk_id for src in sources}
+        evidence_chunk_ids = authorized_chunk_ids_from_sources(sources)
 
     claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
     objections_text = json.dumps([o.model_dump() for o in objections], indent=2)
@@ -415,7 +414,11 @@ async def generate_verdicts(
             )
         return verdicts
 
-    # Independent path: no silent remap; exactly one verdict per claim + D2 gates.
+    # Independent path: central claim/citation validation + D2 gates; no silent remap.
+    resolved_catalog_ids = catalog_chunk_ids
+    if resolved_catalog_ids is None and catalog is not None:
+        resolved_catalog_ids = set(catalog.items.keys())
+
     parsed_by_claim: dict[str, JudgeVerdict] = {}
     relevance_by_claim: dict[str, str | None] = {}
     for item in data.get("verdicts") or []:
@@ -429,16 +432,13 @@ async def generate_verdicts(
                 )
             continue
 
-        claim_id = item.get("claim_id") or ""
-        if claim_id not in claim_id_set:
-            if collect_warnings is not None:
-                collect_warnings.append(
-                    ValidationWarning(
-                        code=WARNING_UNKNOWN_CLAIM_ID,
-                        message=f"Dropped verdict with unknown claim_id={claim_id!r}",
-                        claim_id=claim_id or None,
-                    )
-                )
+        claim_id = validate_claim_id(
+            item.get("claim_id"),
+            known_claim_ids=claim_id_set,
+            warnings=collect_warnings,
+            context="verdict",
+        )
+        if claim_id is None:
             continue
         if claim_id in parsed_by_claim:
             if collect_warnings is not None:
@@ -466,6 +466,18 @@ async def generate_verdicts(
             confidence = 0.5
         confidence = max(0.0, min(1.0, confidence))
 
+        valid_cites = validate_citation_ids(
+            item.get("supporting_sources"),
+            authorized_chunk_ids=evidence_chunk_ids,
+            catalog_chunk_ids=resolved_catalog_ids,
+            catalog=catalog,
+            document_ids=document_ids,
+            claim_id=claim_id,
+            field_name="supporting_sources",
+            warnings=collect_warnings,
+            require_catalog_membership=True,
+        )
+
         relevance_by_claim[claim_id] = item.get("relevance")
         parsed_by_claim[claim_id] = JudgeVerdict.model_validate(
             {
@@ -473,7 +485,7 @@ async def generate_verdicts(
                 "verdict": verdict_label,
                 "confidence": confidence,
                 "explanation": item.get("explanation", ""),
-                "supporting_sources": item.get("supporting_sources"),
+                "supporting_sources": valid_cites,
                 "recommended_revision": item.get("recommended_revision"),
             }
         )
@@ -503,7 +515,6 @@ async def generate_verdicts(
             apply_mechanical_verdict_gates(
                 verdict,
                 search_status=status,
-                allowed_chunk_ids=evidence_chunk_ids,
                 relevance=relevance_by_claim.get(claim.claim_id),
                 warnings=collect_warnings,
             )
