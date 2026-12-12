@@ -77,7 +77,11 @@ class InMemoryVectorStore(VectorStore):
         matrix_norms = np.where(matrix_norms == 0, 1.0, matrix_norms)
         similarities = (self._embeddings / matrix_norms[:, None]) @ query
 
-        allowed = set(document_ids) if document_ids else None
+        # None = unrestricted; [] = authorize no documents.
+        if document_ids is None:
+            allowed = None
+        else:
+            allowed = set(document_ids)
         ranked: list[tuple[str, float, dict[str, Any]]] = []
         for index, chunk_id in enumerate(self._ids):
             metadata = self._metadatas[index]

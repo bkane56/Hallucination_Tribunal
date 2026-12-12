@@ -15,7 +15,9 @@ export function FinalRuling({
     w.code.startsWith("REVISION_")
   );
   const usedFallback = revisionWarnings.some(
-    (w) => w.code === "REVISION_CONSERVATIVE_FALLBACK"
+    (w) =>
+      w.code === "REVISION_CONSERVATIVE_FALLBACK" ||
+      w.code === "REVISION_VALIDATION_FALLBACK"
   );
 
   return (

@@ -111,7 +111,12 @@ async def test_v1_orchestrator_retrieves_once_and_shares_sources(
     assert revise_kwargs.get("collect_warnings") is not None
 
     assert result.retrieved_sources == sources
-    assert result.retrieval_traces == []
+    assert [trace.stage.value for trace in result.retrieval_traces] == [
+        "witness",
+        "prosecutor",
+        "judge",
+    ]
+    assert result.retrieval_traces[1].warnings == ["shared_witness_retrieval"]
     assert result.evidence_catalog is None
     assert result.validation_warnings == []
     assert get_settings().tribunal_independent_retrieval is False

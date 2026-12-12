@@ -282,8 +282,9 @@ async def test_generate_verdicts_out_of_order_and_missing_nee(mock_llm):
                 "verdict": "Unsupported",
                 "confidence": 0.6,
                 "relevance": "on_topic",
+                "evidence_adequacy": "adequate_examined",
                 "explanation": "first",
-                "supporting_sources": [],
+                "supporting_sources": ["j1"],
             },
         ]
     }
@@ -500,29 +501,35 @@ async def test_witness_citations_validated_against_authorized_sources(mock_llm):
 
 @pytest.mark.asyncio
 @patch("hallucination_tribunal.tribunal.agents._call_llm_with_retry", new_callable=AsyncMock)
-async def test_v1_generate_verdicts_preserves_legacy_remap(mock_llm):
+async def test_v1_generate_verdicts_rejects_unknown_claim_without_remap(mock_llm):
+    """E.4.3: V1 path no longer silently remaps unknown claim IDs."""
     claims = [Claim(claim_id="c1", claim_text="Claim.")]
     sources = [_source("s1")]
     mock_llm.return_value = {
         "verdicts": [
             {
                 "claim_id": "bogus",
-                "verdict": "NotAReal",
+                "verdict": "Supported",
                 "confidence": 0.4,
                 "explanation": "legacy",
-                "supporting_sources": [],
+                "supporting_sources": ["s1"],
+                "relevance": "on_topic",
             }
         ]
     }
+    warnings = []
     verdicts = await generate_verdicts(
         claims,
         [],
         WitnessAnswer(answer_text="A", citations=[]),
         sources,
+        collect_warnings=warnings,
     )
     assert len(verdicts) == 1
     assert verdicts[0].claim_id == "c1"
     assert verdicts[0].verdict == Verdict.NOT_ENOUGH_EVIDENCE
+    assert any(w.code == WARNING_MISSING_VERDICT for w in warnings)
+    assert any(w.code == WARNING_UNKNOWN_CLAIM_ID for w in warnings)
 
 
 @pytest.mark.asyncio

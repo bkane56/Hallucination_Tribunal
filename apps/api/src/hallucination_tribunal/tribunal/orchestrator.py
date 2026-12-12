@@ -8,37 +8,55 @@ from collections.abc import Sequence
 import httpx
 
 from hallucination_tribunal.constants.tribunal import (
+    CLAIM_EXTRACTION_FAILURE_ANSWER,
+    CLAIM_EXTRACTION_FAILURE_NOTICE,
+    JUDGE_CITATION_FAILURE_ANSWER,
+    JUDGE_CITATION_FAILURE_NOTICE,
+    REVISION_VALIDATION_FAILURE_ANSWER,
+    REVISION_VALIDATION_FAILURE_NOTICE,
     DEFAULT_CANDIDATE_K_PER_BRANCH,
     DEFAULT_FINAL_K,
     MAX_BATCH_RETRIEVAL_QUERIES,
     MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL,
+    OVERALL_VERDICT_POLICY_VERSION,
+    RELIABILITY_SCORING_VERSION,
     WARNING_DOCUMENT_SCOPE_VIOLATION,
     WARNING_EMPTY_RETRIEVAL,
     WARNING_EVIDENCE_CATALOG_CONFLICT,
     WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
     WARNING_RETRIEVAL_FAILED,
+    WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_CORRECTION_APPLIED,
+    WARNING_REVISION_VALIDATION_FALLBACK,
 )
 from hallucination_tribunal.core.config import get_settings
 from hallucination_tribunal.core.db import get_database
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.models.domain import (
     Claim,
+    EffectiveRunConfiguration,
     EvidenceOrigin,
     ProsecutorObjection,
     RetrievedSource,
     RetrievalTrace,
     ScoreType,
+    StageTelemetryRecord,
     TribunalResult,
     ValidationWarning,
 )
 from hallucination_tribunal.retrieval.service import RetrievalService
+from hallucination_tribunal.tribunal.abstention import is_pure_abstention
 from hallucination_tribunal.tribunal.agents import (
+    CitationValidationState,
+    JudgeExecutionResult,
     extract_claims,
     generate_objections,
     generate_verdicts,
     generate_witness_answer,
+    reset_stage_llm_telemetry,
     revise_final_answer,
+    stage_llm_telemetry,
 )
 from hallucination_tribunal.tribunal.evidence import (
     EvidenceCatalogBuilder,
@@ -51,6 +69,18 @@ from hallucination_tribunal.tribunal.query_builder import (
 from hallucination_tribunal.tribunal.scoring import (
     compute_overall_verdict,
     compute_reliability_score,
+)
+from hallucination_tribunal.tribunal.validation_logging import (
+    WarningCollector,
+    begin_execution_logging,
+    bind_tribunal_result_id,
+    log_expected_abstention,
+    log_extraction_failure,
+    log_extraction_failure_ruling,
+    log_failure_state_ruling,
+    log_stage_completion,
+    set_log_stage,
+    stage_warning_count,
 )
 from hallucination_tribunal.tribunal.verdict_semantics import ClaimSearchStatus
 
@@ -109,13 +139,58 @@ def _filter_to_authorized_scope(
     sources: list[RetrievedSource],
     document_ids: list[str] | None,
 ) -> tuple[list[RetrievedSource], list[RetrievedSource]]:
-    """Return (in_scope, out_of_scope) sources for the authorized document filter."""
-    if not document_ids:
+    """Return (in_scope, out_of_scope) sources for the authorized document filter.
+
+    ``None`` means unrestricted. An explicit empty list authorizes no documents.
+    """
+    if document_ids is None:
         return sources, []
     allowed = set(document_ids)
     in_scope = [src for src in sources if src.document_id in allowed]
     out_of_scope = [src for src in sources if src.document_id not in allowed]
     return in_scope, out_of_scope
+
+
+def _execution_citation_state(judge_result: object) -> CitationValidationState:
+    """Return citation state belonging to this Judge execution only."""
+    if isinstance(judge_result, JudgeExecutionResult):
+        state = judge_result.citation_state
+        if isinstance(state, CitationValidationState):
+            return state
+    return CitationValidationState()
+
+
+def _rewrite_failure_notices(
+    warnings: list[ValidationWarning],
+    message: str,
+) -> None:
+    """Replace fallback notice text with a controlled failure-cause notice."""
+    rewritten: list[ValidationWarning] = []
+    notice_written = False
+    for warning in warnings:
+        if warning.code in {
+            WARNING_REVISION_CONSERVATIVE_FALLBACK,
+            WARNING_REVISION_VALIDATION_FALLBACK,
+        }:
+            rewritten.append(warning.model_copy(update={"message": message}))
+            notice_written = True
+        else:
+            rewritten.append(warning)
+    if not notice_written:
+        rewritten.append(
+            ValidationWarning(
+                code=WARNING_REVISION_CONSERVATIVE_FALLBACK,
+                message=message,
+            )
+        )
+    warnings[:] = rewritten
+
+
+def _observed_int(value: object, default: int = 0) -> int:
+    """Coerce application telemetry to int; ignore mocked or missing values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return int(value)
 
 
 def _score_type_for_method(method: str) -> ScoreType:
@@ -183,67 +258,224 @@ class TribunalOrchestrator:
         start = time.perf_counter()
         settings = get_settings()
         independent = settings.tribunal_independent_retrieval
-        validation_warnings: list[ValidationWarning] = []
+        validation_warnings: list[ValidationWarning] = WarningCollector()
+        from hallucination_tribunal.tribunal import diagnostics as diag
+
+        correlation_id = diag.new_correlation_id()
+        begin_execution_logging(correlation_id)
+        set_log_stage("retrieval")
 
         sources = await self.retrieval.retrieve(
             question, top_k=top_k, document_ids=document_ids
         )
-        # Independent path: enforce document scope before any agent sees Witness evidence.
-        # Flag-off V1 leaves retrieve results unchanged (existing V1 scope limitation).
-        if independent:
-            sources, leaked_witness = _filter_to_authorized_scope(
-                sources, document_ids
-            )
-            for src in leaked_witness:
-                validation_warnings.append(
-                    ValidationWarning(
-                        code=WARNING_DOCUMENT_SCOPE_VIOLATION,
-                        message=(
-                            "Dropped out-of-scope witness chunk "
-                            f"{src.chunk_id} from document {src.document_id}"
-                        ),
-                        chunk_id=src.chunk_id,
-                    )
+        # E.4.6: enforce document scope on both IR paths before agents see evidence.
+        # None = unrestricted; [] = authorize no documents.
+        sources, leaked_witness = _filter_to_authorized_scope(sources, document_ids)
+        for src in leaked_witness:
+            validation_warnings.append(
+                ValidationWarning(
+                    code=WARNING_DOCUMENT_SCOPE_VIOLATION,
+                    message=(
+                        "Dropped out-of-scope witness chunk "
+                        f"{src.chunk_id} from document {src.document_id}"
+                    ),
+                    chunk_id=src.chunk_id,
                 )
+            )
 
+        retrieval_ms = round((time.perf_counter() - start) * 1000, 2)
         logger.info(
             "retrieval_complete",
             chunk_count=len(sources),
-            latency_ms=round((time.perf_counter() - start) * 1000, 2),
+            latency_ms=retrieval_ms,
+            correlation_id=correlation_id,
+            logical_llm_calls=0,
+            provider_attempts=0,
+            provider_retries=0,
+            correction_attempts=None,
+            validation_warning_count=stage_warning_count("retrieval"),
+            stage_status="executed",
+        )
+        stage_telemetry: list[StageTelemetryRecord] = [
+            StageTelemetryRecord(
+                stage="retrieval",
+                latency_ms=retrieval_ms,
+                retrieval_latency_ms=retrieval_ms,
+                logical_llm_calls=0,
+                provider_retries=0,
+                provider_attempts=0,
+                provider_sdk_retries=None,
+            )
+        ]
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="retrieval",
+            latency_ms=retrieval_ms,
+            logical_llm_calls=0,
+            provider_retries=0,
+            chunk_count=len(sources),
+            independent_retrieval=independent,
+            source_ids=[src.chunk_id for src in sources],
         )
 
         witness_start = time.perf_counter()
-        if independent:
-            # Wire Witness citations into the run-level warning collector.
-            # Scope: Witness-authorized chunks + optional document_ids (no catalog yet).
-            witness = await generate_witness_answer(
-                question,
-                sources,
-                document_ids=document_ids,
-                collect_warnings=validation_warnings,
+        set_log_stage("witness")
+        reset_stage_llm_telemetry()
+        # Citation validation warnings collected on both paths.
+        witness = await generate_witness_answer(
+            question,
+            sources,
+            document_ids=document_ids,
+            collect_warnings=validation_warnings,
+        )
+        witness_ms = round((time.perf_counter() - witness_start) * 1000, 2)
+        witness_calls = stage_llm_telemetry()
+        # Empty authorized evidence returns the canonical abstention without an LLM call.
+        witness_logical = 0 if not sources else int(witness_calls["logical_llm_calls"] or 0)
+        if not sources:
+            witness_logical = 0
+        stage_telemetry.append(
+            StageTelemetryRecord(
+                stage="witness",
+                latency_ms=witness_ms,
+                retrieval_latency_ms=retrieval_ms,
+                logical_llm_calls=witness_logical,
+                provider_retries=0 if not sources else witness_calls["provider_retries"],
+                provider_attempts=0 if not sources else witness_calls["provider_attempts"],
+                provider_sdk_retries=None,
             )
-        else:
-            witness = await generate_witness_answer(question, sources)
-        logger.info(
-            "witness_complete",
-            latency_ms=round((time.perf_counter() - witness_start) * 1000, 2),
+        )
+        log_stage_completion(
+            event="witness_complete",
+            stage="witness",
+            telemetry=stage_telemetry[-1],
+            warning_count=stage_warning_count("witness"),
+            status="skipped" if not sources else "executed",
+        )
+        if not sources:
+            log_expected_abstention(reason="empty_authorized_evidence", empty_evidence=True)
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="witness",
+            latency_ms=witness_ms,
+            logical_llm_calls=witness_logical,
+            provider_retries=0 if not sources else witness_calls["provider_retries"],
+            provider_sdk_retries=None,
         )
 
         claims_start = time.perf_counter()
-        claims = await extract_claims(witness, sources)
-        logger.info(
-            "claims_extracted",
+        set_log_stage("claim_extraction")
+        pure_abstention = is_pure_abstention(witness.answer_text)
+        if pure_abstention:
+            claims = []
+            extraction_telemetry = {
+                "logical_llm_calls": 0,
+                "provider_retries": 0,
+                "provider_attempts": 0,
+                "correction_attempts": 0,
+                "ok": True,
+            }
+            extract_claims.last_telemetry = extraction_telemetry  # type: ignore[attr-defined]
+            if sources:
+                log_expected_abstention(reason="pure_witness_abstention")
+        else:
+            reset_stage_llm_telemetry()
+            claims = await extract_claims(
+                witness,
+                sources,
+                collect_warnings=validation_warnings,
+            )
+            extraction_telemetry = getattr(extract_claims, "last_telemetry", {}) or {}
+        if not isinstance(extraction_telemetry, dict):
+            extraction_telemetry = {}
+        claims_ms = round((time.perf_counter() - claims_start) * 1000, 2)
+        extraction_ok = extraction_telemetry.get("ok")
+        if extraction_ok is False:
+            log_extraction_failure(
+                correction_attempts=_observed_int(
+                    extraction_telemetry.get("correction_attempts")
+                )
+            )
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="claim_extraction",
+            latency_ms=claims_ms,
+            logical_llm_calls=extraction_telemetry.get("logical_llm_calls"),
+            provider_retries=extraction_telemetry.get("provider_retries"),
+            correction_attempts=extraction_telemetry.get("correction_attempts"),
             claim_count=len(claims),
-            latency_ms=round((time.perf_counter() - claims_start) * 1000, 2),
+        )
+        stage_telemetry.append(
+            StageTelemetryRecord(
+                stage="claim_extraction",
+                latency_ms=claims_ms,
+                logical_llm_calls=_observed_int(
+                    extraction_telemetry.get("logical_llm_calls")
+                    if isinstance(extraction_telemetry, dict)
+                    else 0
+                ),
+                provider_retries=_observed_int(
+                    extraction_telemetry.get("provider_retries")
+                    if isinstance(extraction_telemetry, dict)
+                    else 0
+                ),
+                provider_attempts=_observed_int(
+                    extraction_telemetry.get("provider_attempts")
+                    if isinstance(extraction_telemetry, dict)
+                    else 0
+                ),
+                provider_sdk_retries=None,
+                correction_attempts=_observed_int(
+                    extraction_telemetry.get("correction_attempts")
+                    if isinstance(extraction_telemetry, dict)
+                    else 0
+                ),
+            )
+        )
+        log_stage_completion(
+            event="claims_extracted",
+            stage="claim_extraction",
+            telemetry=stage_telemetry[-1],
+            warning_count=stage_warning_count("claim_extraction"),
+            status="skipped" if pure_abstention else "executed",
+            extra={
+                "claim_count": len(claims),
+                "extraction_outcome": (
+                    "genuine_abstention"
+                    if pure_abstention
+                    else (
+                        "extraction_failure"
+                        if extraction_telemetry.get("ok") is False
+                        else "extracted"
+                    )
+                ),
+            },
         )
 
         retrieval_traces: list[RetrievalTrace] = []
+        if not independent:
+            retrieval_traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.WITNESS,
+                    query=question,
+                    method=settings.retrieval_mode,
+                    candidate_count=len(sources) + len(leaked_witness),
+                    retained_count=len(sources),
+                    source_ids=[src.chunk_id for src in sources],
+                    warnings=(
+                        [WARNING_DOCUMENT_SCOPE_VIOLATION] if leaked_witness else []
+                    ),
+                    latency_ms=retrieval_ms,
+                )
+            )
         evidence_catalog = None
         prosecutor_sources: list[RetrievedSource] = []
         catalog_builder: EvidenceCatalogBuilder | None = None
         context_witness_sources = sources
 
         prosecutor_start = time.perf_counter()
+        set_log_stage("prosecutor")
+        prosecutor_retrieval_started = time.perf_counter()
         if independent:
             (
                 prosecutor_sources,
@@ -259,6 +491,9 @@ class TribunalOrchestrator:
                 top_k=top_k,
             )
             validation_warnings.extend(independent_warnings)
+            prosecutor_retrieval_ms = round(
+                (time.perf_counter() - prosecutor_retrieval_started) * 1000, 2
+            )
             # Prosecutor may cite only evidence available in its labeled context,
             # and those IDs must also exist in the run catalog (not catalog-only).
             prosecutor_authorized = {
@@ -266,6 +501,7 @@ class TribunalOrchestrator:
                 for src in [*context_witness_sources, *prosecutor_sources]
             }
             catalog_ids_pre_judge = set(catalog_builder.chunk_ids())
+            reset_stage_llm_telemetry()
             objections = await generate_objections(
                 claims,
                 witness,
@@ -278,14 +514,65 @@ class TribunalOrchestrator:
                 collect_warnings=validation_warnings,
             )
         else:
-            objections = await generate_objections(claims, witness, sources)
-        logger.info(
-            "prosecutor_complete",
+            prosecutor_retrieval_ms = 0.0
+            retrieval_traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.PROSECUTOR,
+                    query=question,
+                    method=settings.retrieval_mode,
+                    candidate_count=len(sources),
+                    retained_count=len(sources),
+                    source_ids=[src.chunk_id for src in sources],
+                    claim_ids=[claim.claim_id for claim in claims],
+                    warnings=["shared_witness_retrieval"],
+                    latency_ms=0.0,
+                )
+            )
+            reset_stage_llm_telemetry()
+            objections = await generate_objections(
+                claims,
+                witness,
+                sources,
+                document_ids=document_ids,
+                collect_warnings=validation_warnings,
+            )
+        prosecutor_calls = stage_llm_telemetry()
+        prosecutor_logical = 0 if not claims else int(prosecutor_calls["logical_llm_calls"] or 0)
+        prosecutor_ms = round((time.perf_counter() - prosecutor_start) * 1000, 2)
+        stage_telemetry.append(
+            StageTelemetryRecord(
+                stage="prosecutor",
+                latency_ms=prosecutor_ms,
+                retrieval_latency_ms=prosecutor_retrieval_ms,
+                logical_llm_calls=prosecutor_logical,
+                provider_retries=0 if not claims else prosecutor_calls["provider_retries"],
+                provider_attempts=0 if not claims else prosecutor_calls["provider_attempts"],
+                provider_sdk_retries=None,
+            )
+        )
+        log_stage_completion(
+            event="prosecutor_complete",
+            stage="prosecutor",
+            telemetry=stage_telemetry[-1],
+            warning_count=stage_warning_count("prosecutor"),
+            status="skipped" if not claims else "executed",
+            extra={"objection_count": len(objections)},
+        )
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="prosecutor",
+            latency_ms=prosecutor_ms,
+            retrieval_latency_ms=prosecutor_retrieval_ms,
+            logical_llm_calls=prosecutor_logical,
+            provider_retries=0 if not claims else prosecutor_calls["provider_retries"],
+            provider_sdk_retries=None,
             objection_count=len(objections),
-            latency_ms=round((time.perf_counter() - prosecutor_start) * 1000, 2),
         )
 
         judge_start = time.perf_counter()
+        set_log_stage("judge")
+        judge_retrieval_started = time.perf_counter()
+        judge_retrieval_ms = 0.0
         if independent and catalog_builder is not None:
             (
                 judge_sources,
@@ -301,6 +588,9 @@ class TribunalOrchestrator:
                 builder=catalog_builder,
             )
             retrieval_traces.extend(judge_traces)
+            judge_retrieval_ms = round(
+                (time.perf_counter() - judge_retrieval_started) * 1000, 2
+            )
             validation_warnings.extend(judge_warnings)
             evidence_catalog = catalog_builder.build()
             # Judge authorized set = evidence shown in Judge context ∩ catalog.
@@ -314,7 +604,8 @@ class TribunalOrchestrator:
                 ]
             }
             catalog_ids = set(evidence_catalog.items.keys())
-            verdicts = await generate_verdicts(
+            reset_stage_llm_telemetry()
+            judge_result = await generate_verdicts(
                 claims,
                 objections,
                 witness,
@@ -329,16 +620,71 @@ class TribunalOrchestrator:
                 claim_search_status=claim_search_status,
                 collect_warnings=validation_warnings,
             )
+            verdicts = list(judge_result)
+            citation_state = _execution_citation_state(judge_result)
         else:
-            # Flag-off V1: Judge uses shared Witness sources only.
-            verdicts = await generate_verdicts(claims, objections, witness, sources)
-        logger.info(
-            "judge_complete",
+            retrieval_traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.JUDGE,
+                    query=question,
+                    method=settings.retrieval_mode,
+                    candidate_count=len(sources),
+                    retained_count=len(sources),
+                    source_ids=[src.chunk_id for src in sources],
+                    claim_ids=[claim.claim_id for claim in claims],
+                    warnings=["shared_witness_retrieval"],
+                    latency_ms=0.0,
+                )
+            )
+            # Flag-off V1: Judge uses shared Witness sources with cite/claim gates.
+            reset_stage_llm_telemetry()
+            judge_result = await generate_verdicts(
+                claims,
+                objections,
+                witness,
+                sources,
+                document_ids=document_ids,
+                collect_warnings=validation_warnings,
+            )
+            verdicts = list(judge_result)
+            citation_state = _execution_citation_state(judge_result)
+        judge_calls = stage_llm_telemetry()
+        judge_logical = 0 if not claims else int(judge_calls["logical_llm_calls"] or 0)
+        judge_ms = round((time.perf_counter() - judge_start) * 1000, 2)
+        stage_telemetry.append(
+            StageTelemetryRecord(
+                stage="judge",
+                latency_ms=judge_ms,
+                retrieval_latency_ms=judge_retrieval_ms,
+                logical_llm_calls=judge_logical,
+                provider_retries=0 if not claims else judge_calls["provider_retries"],
+                provider_attempts=0 if not claims else judge_calls["provider_attempts"],
+                provider_sdk_retries=None,
+            )
+        )
+        log_stage_completion(
+            event="judge_complete",
+            stage="judge",
+            telemetry=stage_telemetry[-1],
+            warning_count=stage_warning_count("judge"),
+            status="skipped" if not claims else "executed",
+            extra={"verdict_count": len(verdicts)},
+        )
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="judge",
+            latency_ms=judge_ms,
+            retrieval_latency_ms=judge_retrieval_ms,
+            logical_llm_calls=judge_logical,
+            provider_retries=0 if not claims else judge_calls["provider_retries"],
+            provider_sdk_retries=None,
             verdict_count=len(verdicts),
-            latency_ms=round((time.perf_counter() - judge_start) * 1000, 2),
         )
 
         # Phase E: grounded revision with catalog (independent) or Witness sources (V1).
+        revision_start = time.perf_counter()
+        set_log_stage("revision")
+        revise_final_answer.last_telemetry = {}  # type: ignore[attr-defined]
         final_answer = await revise_final_answer(
             witness,
             verdicts,
@@ -346,11 +692,159 @@ class TribunalOrchestrator:
             catalog=evidence_catalog,
             sources=sources,
             document_ids=document_ids,
+            question=question,
             collect_warnings=validation_warnings,
+            correlation_id=correlation_id,
+        )
+        extraction_failed = (
+            not pure_abstention
+            and not claims
+            and isinstance(extraction_telemetry, dict)
+            and extraction_telemetry.get("ok") is False
+        )
+        if extraction_failed:
+            final_answer = CLAIM_EXTRACTION_FAILURE_ANSWER
+            rewritten: list[ValidationWarning] = []
+            notice_written = False
+            for warning in validation_warnings:
+                if warning.code in {
+                    WARNING_REVISION_CONSERVATIVE_FALLBACK,
+                    WARNING_REVISION_VALIDATION_FALLBACK,
+                }:
+                    rewritten.append(
+                        warning.model_copy(
+                            update={"message": CLAIM_EXTRACTION_FAILURE_NOTICE}
+                        )
+                    )
+                    notice_written = True
+                else:
+                    rewritten.append(warning)
+            if not notice_written:
+                rewritten.append(
+                    ValidationWarning(
+                        code=WARNING_REVISION_CONSERVATIVE_FALLBACK,
+                        message=CLAIM_EXTRACTION_FAILURE_NOTICE,
+                    )
+                )
+            validation_warnings[:] = rewritten
+            log_extraction_failure_ruling()
+        revision_telemetry = getattr(revise_final_answer, "last_telemetry", {}) or {}
+        revision_map = revision_telemetry if isinstance(revision_telemetry, dict) else {}
+        citation_prevented_ruling = (
+            not extraction_failed
+            and bool(claims)
+            and citation_state.rejected_required_citations is True
+            and citation_state.retained_claim_linked_citations is not True
+            and revision_map.get("used_fallback") is True
+        )
+        revision_failed_after_correction = (
+            not extraction_failed
+            and not citation_prevented_ruling
+            and revision_map.get("used_fallback") is True
+            and _observed_int(revision_map.get("correction_attempts", 0)) >= 1
+            and bool(revision_map.get("authorized_chunk_ids"))
+        )
+        if citation_prevented_ruling:
+            final_answer = JUDGE_CITATION_FAILURE_ANSWER
+            _rewrite_failure_notices(
+                validation_warnings, JUDGE_CITATION_FAILURE_NOTICE
+            )
+            log_failure_state_ruling(failure_cause="judge_citation_validation_failure")
+        elif revision_failed_after_correction:
+            final_answer = REVISION_VALIDATION_FAILURE_ANSWER
+            _rewrite_failure_notices(
+                validation_warnings, REVISION_VALIDATION_FAILURE_NOTICE
+            )
+            log_failure_state_ruling(failure_cause="final_revision_validation_failure")
+        revision_ms = round((time.perf_counter() - revision_start) * 1000, 2)
+        revision_chunk_ids = [
+            str(item) for item in (revision_map.get("authorized_chunk_ids") or [])
+            if isinstance(item, str)
+        ]
+        stage_telemetry.append(
+            StageTelemetryRecord(
+                stage="revision",
+                latency_ms=revision_ms,
+                logical_llm_calls=_observed_int(revision_map.get("logical_llm_calls", 0)),
+                provider_retries=_observed_int(revision_map.get("provider_retries", 0)),
+                provider_attempts=_observed_int(revision_map.get("provider_attempts", 0)),
+                provider_sdk_retries=None,
+                correction_attempts=_observed_int(
+                    revision_map.get("correction_attempts", 0)
+                ),
+            )
+        )
+        diag.record_stage_event(
+            correlation_id=correlation_id,
+            stage="revision",
+            latency_ms=revision_ms,
+            logical_llm_calls=_observed_int(revision_map.get("logical_llm_calls", 0)),
+            provider_retries=_observed_int(revision_map.get("provider_retries", 0)),
+            provider_sdk_retries=None,
+            correction_attempts=_observed_int(
+                revision_map.get("correction_attempts", 0)
+            ),
+            authorized_chunk_ids=revision_chunk_ids,
+        )
+        revision_fallback = bool(revision_map.get("used_fallback")) or any(
+            warning.code == WARNING_REVISION_CONSERVATIVE_FALLBACK
+            for warning in validation_warnings
+        )
+        if revision_map.get("used_fallback") is True:
+            revision_outcome = "conservative_fallback"
+        elif any(
+            warning.code == WARNING_REVISION_CORRECTION_APPLIED
+            for warning in validation_warnings
+        ):
+            revision_outcome = "correction_applied"
+        elif revision_fallback:
+            revision_outcome = "conservative_fallback"
+        else:
+            revision_outcome = "accepted"
+        generation_passes = revision_map.get("generation_passes")
+        log_stage_completion(
+            event="revision_complete",
+            stage="revision",
+            telemetry=stage_telemetry[-1],
+            warning_count=stage_warning_count("revision"),
+            status=(
+                "skipped"
+                if generation_passes == 0
+                else "executed"
+            ),
+            extra={
+                "revision_outcome": revision_outcome,
+                "conservative_fallback_applied": revision_fallback,
+            },
         )
         reliability = compute_reliability_score(verdicts)
         overall = compute_overall_verdict(verdicts)
 
+        # Persist document_ids with identity semantics: None / [] / nonempty.
+        llm_model = (
+            settings.openai_model
+            if settings.llm_provider == "openai"
+            else settings.ollama_model
+        )
+        if settings.embedding_provider == "openai":
+            embedding_model = settings.openai_embedding_model
+        elif settings.embedding_provider == "ollama":
+            embedding_model = settings.ollama_embedding_model
+        else:
+            embedding_model = settings.local_embedding_model
+        effective_configuration = EffectiveRunConfiguration(
+            method=settings.retrieval_mode,
+            final_k=top_k,
+            candidate_k_per_branch=DEFAULT_CANDIDATE_K_PER_BRANCH,
+            document_ids=document_ids,
+            llm_provider=settings.llm_provider,
+            llm_model=llm_model,
+            embedding_provider=settings.embedding_provider,
+            embedding_model=embedding_model,
+            reliability_scoring_version=RELIABILITY_SCORING_VERSION,
+            overall_verdict_policy_version=OVERALL_VERDICT_POLICY_VERSION,
+            independent_retrieval=independent,
+        )
         result = TribunalResult(
             question=question,
             final_answer=final_answer,
@@ -364,15 +858,47 @@ class TribunalOrchestrator:
             retrieval_traces=retrieval_traces,
             evidence_catalog=evidence_catalog,
             validation_warnings=validation_warnings,
+            effective_configuration=effective_configuration,
+            reliability_scoring_version=RELIABILITY_SCORING_VERSION,
+            overall_verdict_policy_version=OVERALL_VERDICT_POLICY_VERSION,
+            revision_evidence_chunk_ids=revision_chunk_ids,
+            stage_telemetry=stage_telemetry,
         )
 
         await self.db.save_tribunal_result(result)
+        bind_tribunal_result_id(result.tribunal_result_id)
         logger.info(
             "tribunal_complete",
             tribunal_result_id=result.tribunal_result_id,
+            correlation_id=correlation_id,
             reliability_score=str(reliability),
             overall_verdict=str(overall),
             latency_ms=round((time.perf_counter() - start) * 1000, 2),
+            independent_retrieval=independent,
+            logical_llm_calls=sum(
+                item.logical_llm_calls or 0 for item in stage_telemetry
+            ),
+            provider_attempts=sum(
+                item.provider_attempts or 0 for item in stage_telemetry
+            ),
+            provider_retries=sum(
+                item.provider_retries or 0 for item in stage_telemetry
+            ),
+            correction_attempts=sum(
+                item.correction_attempts or 0 for item in stage_telemetry
+            ),
+            validation_warning_count=len(validation_warnings),
+            revision_outcome=revision_outcome,
+            conservative_fallback_applied=revision_fallback,
+            extraction_outcome=(
+                "genuine_abstention"
+                if pure_abstention
+                else (
+                    "extraction_failure"
+                    if extraction_telemetry.get("ok") is False
+                    else "extracted"
+                )
+            ),
         )
         return result
 
@@ -392,7 +918,7 @@ class TribunalOrchestrator:
         list[RetrievedSource],
     ]:
         builder = EvidenceCatalogBuilder()
-        warnings: list[ValidationWarning] = []
+        warnings: list[ValidationWarning] = WarningCollector()
         method = get_settings().retrieval_mode
         score_type = _score_type_for_method(method)
 
@@ -443,6 +969,18 @@ class TribunalOrchestrator:
         prosecutor_sources_by_id: dict[str, RetrievedSource] = {}
 
         if not claims:
+            traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.PROSECUTOR,
+                    query=question,
+                    method=method,
+                    candidate_count=0,
+                    retained_count=0,
+                    source_ids=[],
+                    warnings=["skipped_no_claims"],
+                    latency_ms=0.0,
+                )
+            )
             return [], traces, warnings, builder, accepted_witness
 
         per_claim = claims[:MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL]
@@ -503,12 +1041,24 @@ class TribunalOrchestrator:
         dict[str, ClaimSearchStatus],
     ]:
         traces: list[RetrievalTrace] = []
-        warnings: list[ValidationWarning] = []
+        warnings: list[ValidationWarning] = WarningCollector()
         judge_sources_by_id: dict[str, RetrievedSource] = {}
         claim_search_status: dict[str, ClaimSearchStatus] = {
             claim.claim_id: ClaimSearchStatus.EMPTY for claim in claims
         }
         if not claims:
+            traces.append(
+                RetrievalTrace(
+                    stage=EvidenceOrigin.JUDGE,
+                    query=question,
+                    method=get_settings().retrieval_mode,
+                    candidate_count=0,
+                    retained_count=0,
+                    source_ids=[],
+                    warnings=["skipped_no_claims"],
+                    latency_ms=0.0,
+                )
+            )
             return [], traces, warnings, claim_search_status
 
         objections_by_claim: dict[str, list[ProsecutorObjection]] = {

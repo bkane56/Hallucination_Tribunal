@@ -1,8 +1,9 @@
 """Tribunal agent stages."""
 
 import json
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
-from uuid import uuid4
 
 import httpx
 from pydantic import ValidationError
@@ -15,6 +16,8 @@ from hallucination_tribunal.constants.tribunal import (
     WARNING_JUDGE_MALFORMED_VERDICT,
     WARNING_MISSING_VERDICT,
     WARNING_PROSECUTOR_LLM_FAILED,
+    WARNING_PROSECUTOR_MALFORMED_OBJECTION,
+    WARNING_PROSECUTOR_ZERO_OBJECTIONS,
 )
 from hallucination_tribunal.models.domain import (
     Citation,
@@ -46,6 +49,36 @@ from hallucination_tribunal.tribunal.verdict_semantics import (
 )
 
 logger = get_logger(__name__)
+
+# Application-observed call accounting for the current stage. Provider SDK
+# retries are not observable here and are recorded separately as unavailable.
+_stage_logical_calls: ContextVar[int] = ContextVar("stage_logical_calls", default=0)
+_stage_application_retries: ContextVar[int] = ContextVar(
+    "stage_application_retries", default=0
+)
+_stage_provider_attempts: ContextVar[int] = ContextVar(
+    "stage_provider_attempts", default=0
+)
+
+
+def reset_stage_llm_telemetry() -> None:
+    _stage_logical_calls.set(0)
+    _stage_application_retries.set(0)
+    _stage_provider_attempts.set(0)
+
+
+def stage_llm_telemetry() -> dict[str, int | None]:
+    """Return application-observed telemetry for the current stage.
+
+    ``provider_sdk_retries`` is None because SDK-internal retries are not
+    observable at this layer.
+    """
+    return {
+        "logical_llm_calls": _stage_logical_calls.get(),
+        "provider_retries": _stage_application_retries.get(),
+        "provider_attempts": _stage_provider_attempts.get(),
+        "provider_sdk_retries": None,
+    }
 
 
 def _operational_llm_error_types() -> tuple[type[BaseException], ...]:
@@ -95,6 +128,8 @@ async def _call_llm_with_retry(
     prompt = load_prompt(prompt_name)
     llm = get_llm_provider()
     system = prompt["system"]
+    _stage_logical_calls.set(_stage_logical_calls.get() + 1)
+    _stage_provider_attempts.set(_stage_provider_attempts.get() + 1)
     try:
         return await llm.generate_structured(system, user_content, schema)
     except (json.JSONDecodeError, ValidationError, KeyError) as first_error:
@@ -107,6 +142,8 @@ async def _call_llm_with_retry(
         retry_content = (
             f"{user_content}\n\nIMPORTANT: Respond with valid JSON only."
         )
+        _stage_application_retries.set(_stage_application_retries.get() + 1)
+        _stage_provider_attempts.set(_stage_provider_attempts.get() + 1)
         return await llm.generate_structured(system, retry_content, schema)
 
 
@@ -155,8 +192,8 @@ async def generate_witness_answer(
             document_ids=document_ids,
             field_name="witness_citations",
             warnings=collect_warnings,
-            # Independent path collectors must not skip catalog membership.
-            require_catalog_membership=collect_warnings is not None,
+            # Catalog membership is required only when a catalog is present.
+            require_catalog_membership=catalog is not None,
         )
         citations.append(
             Citation(
@@ -175,30 +212,42 @@ async def generate_witness_answer(
 
 async def extract_claims(
     witness: WitnessAnswer,
-    sources: list[RetrievedSource],
+    sources: list[RetrievedSource] | None = None,
+    *,
+    collect_warnings: list[ValidationWarning] | None = None,
+    call_llm=None,
 ) -> list[Claim]:
-    context = format_context(sources)
-    user_content = (
-        f"Witness Answer:\n{witness.answer_text}\n\n"
-        f"Retrieved Evidence:\n{context}"
-    )
-    schema = load_prompt("claim_extraction")["output_schema"]
-    data = await _call_llm_with_retry("claim_extraction", user_content, schema)
+    """Extract claims from the Witness answer only (E.4.1).
 
-    claims: list[Claim] = []
-    for item in data.get("claims") or []:
-        claims.append(
-            Claim.model_validate(
-                {
-                    "claim_id": str(uuid4()),
-                    "claim_text": item.get("claim_text", ""),
-                    "claim_type": item.get("claim_type", "factual"),
-                    "cited_sources": item.get("cited_sources"),
-                    "extracted_from_sentence": item.get("extracted_from_sentence", ""),
-                }
-            )
-        )
-    return claims
+    ``sources`` is retained for call-site compatibility but is not provided to
+    the extractor. Retrieved document text must not drive claim invention.
+    """
+    _ = sources  # intentionally unused; Witness-only extraction
+    from hallucination_tribunal.tribunal.claim_extraction import (
+        extract_and_validate_witness_claims,
+    )
+
+    llm_call = call_llm or _call_llm_with_retry
+    before = stage_llm_telemetry()
+    result = await extract_and_validate_witness_claims(
+        witness,
+        call_llm=llm_call,
+        collect_warnings=collect_warnings,
+    )
+    after = stage_llm_telemetry()
+    observed_retries = int(after["provider_retries"] or 0) - int(
+        before["provider_retries"] or 0
+    )
+    # Attach telemetry for orchestrator stage diagnostics (not part of public API).
+    extract_claims.last_telemetry = {  # type: ignore[attr-defined]
+        "logical_llm_calls": result.logical_llm_calls,
+        "provider_retries": observed_retries,
+        "provider_attempts": result.logical_llm_calls + observed_retries,
+        "provider_sdk_retries": None,
+        "correction_attempts": result.correction_attempts,
+        "ok": result.ok,
+    }
+    return result.claims
 
 
 async def generate_objections(
@@ -266,40 +315,76 @@ async def generate_objections(
             )
         return []
 
-    if independent:
-        return validate_prosecutor_objections(
-            data.get("objections"),
-            known_claim_ids={c.claim_id for c in claims},
-            authorized_chunk_ids=evidence_chunk_ids,
-            catalog_chunk_ids=catalog_chunk_ids,
-            catalog=catalog,
-            document_ids=document_ids,
-            warnings=collect_warnings,
-            require_catalog_membership=True,
-        )
-
-    # V1 path: preserve legacy claim_id fallback and source coercion.
-    claim_ids = {c.claim_id for c in claims}
-    objections: list[ProsecutorObjection] = []
-    default_claim_id = claims[0].claim_id
-    for item in data.get("objections") or []:
-        if not isinstance(item, dict):
-            continue
-        claim_id = item.get("claim_id") or ""
-        claim_id = claim_id if claim_id in claim_ids else default_claim_id
-        objections.append(
-            ProsecutorObjection.model_validate(
-                {
-                    "objection_id": str(uuid4()),
-                    "claim_id": claim_id or default_claim_id,
-                    "objection_type": item.get("objection_type", "unsupported"),
-                    "explanation": item.get("explanation", ""),
-                    "missing_evidence": item.get("missing_evidence"),
-                    "contradicted_by_sources": item.get("contradicted_by_sources"),
-                }
+    if "objections" not in data:
+        if collect_warnings is not None:
+            collect_warnings.append(
+                ValidationWarning(
+                    code=WARNING_PROSECUTOR_MALFORMED_OBJECTION,
+                    message="Prosecutor response omitted the objections field",
+                )
             )
-        )
-    return objections
+        return []
+
+    raw_objections = data.get("objections")
+    # Empty list is successful completion when no material deficiencies exist.
+    if isinstance(raw_objections, list) and len(raw_objections) == 0:
+        if collect_warnings is not None:
+            collect_warnings.append(
+                ValidationWarning(
+                    code=WARNING_PROSECUTOR_ZERO_OBJECTIONS,
+                    message=(
+                        "Prosecutor returned zero objections; treated as successful "
+                        "completion with no material evidentiary deficiencies"
+                    ),
+                )
+            )
+        return []
+
+    return validate_prosecutor_objections(
+        raw_objections,
+        known_claim_ids={c.claim_id for c in claims},
+        authorized_chunk_ids=evidence_chunk_ids,
+        catalog_chunk_ids=catalog_chunk_ids,
+        catalog=catalog,
+        document_ids=document_ids,
+        warnings=collect_warnings,
+        require_catalog_membership=independent,
+    )
+
+
+@dataclass(frozen=True)
+class CitationValidationState:
+    """Citation validation outcome for one Judge execution."""
+
+    rejected_required_citations: bool = False
+    retained_claim_linked_citations: bool = False
+
+
+class JudgeExecutionResult(list):
+    """Judge verdicts and the citation state belonging to that execution."""
+
+    def __init__(
+        self,
+        verdicts: list[JudgeVerdict],
+        citation_state: CitationValidationState | None = None,
+    ) -> None:
+        super().__init__(verdicts)
+        self.citation_state = citation_state or CitationValidationState()
+
+
+def _submitted_citations_were_rejected(submitted: Any, valid_cites: list[str]) -> bool:
+    """True when citation validation dropped a submitted citation as invalid."""
+    if submitted is None:
+        return False
+    if not isinstance(submitted, list):
+        return True
+    valid = set(valid_cites)
+    for entry in submitted:
+        if not isinstance(entry, str) or not entry.strip():
+            return True
+        if entry.strip() not in valid:
+            return True
+    return False
 
 
 async def generate_verdicts(
@@ -317,15 +402,16 @@ async def generate_verdicts(
     document_ids: list[str] | None = None,
     claim_search_status: dict[str, ClaimSearchStatus] | None = None,
     collect_warnings: list[ValidationWarning] | None = None,
-) -> list[JudgeVerdict]:
+) -> JudgeExecutionResult:
     """Generate Judge verdicts.
 
-    Independent path (``judge_sources`` provided): labeled multi-agent evidence,
-    no silent claim-ID remap, one verdict per claim, citation validation + D2 gates.
-    V1 path preserves legacy claim-ID fallback behavior.
+    Both IR-on and IR-off paths enforce identical claim-ID membership (no silent
+    remap), citation validation, and mechanical verdict gates (E.4.3).
+    Independent path uses labeled multi-agent evidence; V1 uses Witness sources.
+    Citation validation state is returned with this execution's verdicts.
     """
     if not claims:
-        return []
+        return JudgeExecutionResult([], CitationValidationState())
 
     independent = judge_sources is not None
     if independent:
@@ -346,7 +432,10 @@ async def generate_verdicts(
             )
     else:
         context = format_context(sources)
-        evidence_chunk_ids = authorized_chunk_ids_from_sources(sources)
+        if allowed_chunk_ids is not None:
+            evidence_chunk_ids = set(allowed_chunk_ids)
+        else:
+            evidence_chunk_ids = authorized_chunk_ids_from_sources(sources)
 
     claims_text = json.dumps([c.model_dump() for c in claims], indent=2)
     objections_text = json.dumps([o.model_dump() for o in objections], indent=2)
@@ -360,8 +449,6 @@ async def generate_verdicts(
     try:
         data = await _call_llm_with_retry("judge", user_content, schema)
     except OPERATIONAL_LLM_ERRORS as exc:
-        if not independent:
-            raise
         logger.warning(
             "judge_llm_failed",
             error_type=type(exc).__name__,
@@ -377,53 +464,38 @@ async def generate_verdicts(
                     ),
                 )
             )
-        return [
-            nee_fallback_verdict(
-                claim.claim_id,
-                "Judge LLM failed after retry; Not Enough Evidence.",
-            )
-            for claim in claims
-        ]
-
-    claim_ids = [c.claim_id for c in claims]
-    claim_id_set = set(claim_ids)
-
-    if not independent:
-        # V1 path: preserve legacy ordered append + claim_id fallback remap.
-        verdicts: list[JudgeVerdict] = []
-        for item in data.get("verdicts") or []:
-            if not isinstance(item, dict):
-                continue
-            claim_id = item.get("claim_id") or ""
-            if claim_id not in claim_id_set and claims:
-                claim_id = claims[len(verdicts) % len(claims)].claim_id
-            try:
-                verdict_label = Verdict(
-                    item.get("verdict", Verdict.NOT_ENOUGH_EVIDENCE.value)
+        return JudgeExecutionResult(
+            [
+                nee_fallback_verdict(
+                    claim.claim_id,
+                    "Judge LLM failed after retry; Not Enough Evidence.",
                 )
-            except ValueError:
-                verdict_label = Verdict.NOT_ENOUGH_EVIDENCE
-            verdicts.append(
-                JudgeVerdict.model_validate(
-                    {
-                        "claim_id": claim_id,
-                        "verdict": verdict_label,
-                        "confidence": float(item.get("confidence", 0.5)),
-                        "explanation": item.get("explanation", ""),
-                        "supporting_sources": item.get("supporting_sources"),
-                        "recommended_revision": item.get("recommended_revision"),
-                    }
-                )
-            )
-        return verdicts
+                for claim in claims
+            ],
+            CitationValidationState(),
+        )
 
-    # Independent path: central claim/citation validation + D2 gates; no silent remap.
+    claim_id_set = {c.claim_id for c in claims}
     resolved_catalog_ids = catalog_chunk_ids
     if resolved_catalog_ids is None and catalog is not None:
         resolved_catalog_ids = set(catalog.items.keys())
 
     parsed_by_claim: dict[str, JudgeVerdict] = {}
     relevance_by_claim: dict[str, str | None] = {}
+    adequacy_by_claim: dict[str, str | None] = {}
+    rejected_required_citations = False
+    retained_claim_linked_citations = False
+    citation_required_verdicts = {
+        Verdict.SUPPORTED,
+        Verdict.PARTIALLY_SUPPORTED,
+        Verdict.CONTRADICTED,
+        Verdict.UNSUPPORTED,
+    }
+    claim_linked_verdicts = {
+        Verdict.SUPPORTED,
+        Verdict.PARTIALLY_SUPPORTED,
+        Verdict.CONTRADICTED,
+    }
     for item in data.get("verdicts") or []:
         if not isinstance(item, dict):
             if collect_warnings is not None:
@@ -469,8 +541,9 @@ async def generate_verdicts(
             confidence = 0.5
         confidence = max(0.0, min(1.0, confidence))
 
+        submitted_sources = item.get("supporting_sources")
         valid_cites = validate_citation_ids(
-            item.get("supporting_sources"),
+            submitted_sources,
             authorized_chunk_ids=evidence_chunk_ids,
             catalog_chunk_ids=resolved_catalog_ids,
             catalog=catalog,
@@ -478,10 +551,22 @@ async def generate_verdicts(
             claim_id=claim_id,
             field_name="supporting_sources",
             warnings=collect_warnings,
-            require_catalog_membership=True,
+            require_catalog_membership=independent,
         )
+        submitted_rejected = _submitted_citations_were_rejected(
+            submitted_sources, valid_cites
+        )
+        if (
+            submitted_rejected
+            and verdict_label in citation_required_verdicts
+            and not valid_cites
+        ):
+            rejected_required_citations = True
+        if verdict_label in claim_linked_verdicts and valid_cites:
+            retained_claim_linked_citations = True
 
         relevance_by_claim[claim_id] = item.get("relevance")
+        adequacy_by_claim[claim_id] = item.get("evidence_adequacy")
         parsed_by_claim[claim_id] = JudgeVerdict.model_validate(
             {
                 "claim_id": claim_id,
@@ -490,10 +575,21 @@ async def generate_verdicts(
                 "explanation": item.get("explanation", ""),
                 "supporting_sources": valid_cites,
                 "recommended_revision": item.get("recommended_revision"),
+                "evidence_adequacy": item.get("evidence_adequacy"),
             }
         )
 
+    citation_state = CitationValidationState(
+        rejected_required_citations=rejected_required_citations,
+        retained_claim_linked_citations=retained_claim_linked_citations,
+    )
     status_map = claim_search_status or {}
+    # V1 shared retrieval has no per-claim search status; default ADEQUATE so
+    # citation/relevance gates still apply without falsely treating shared
+    # retrieval as empty. Independent path supplies explicit statuses.
+    default_status = (
+        ClaimSearchStatus.EMPTY if independent else ClaimSearchStatus.ADEQUATE
+    )
     ordered: list[JudgeVerdict] = []
     for claim in claims:
         verdict = parsed_by_claim.get(claim.claim_id)
@@ -513,16 +609,17 @@ async def generate_verdicts(
                 claim.claim_id,
                 "Missing Judge verdict for claim; Not Enough Evidence.",
             )
-        status = status_map.get(claim.claim_id, ClaimSearchStatus.EMPTY)
+        status = status_map.get(claim.claim_id, default_status)
         ordered.append(
             apply_mechanical_verdict_gates(
                 verdict,
                 search_status=status,
                 relevance=relevance_by_claim.get(claim.claim_id),
+                evidence_adequacy=adequacy_by_claim.get(claim.claim_id),
                 warnings=collect_warnings,
             )
         )
-    return ordered
+    return JudgeExecutionResult(ordered, citation_state)
 
 
 async def revise_final_answer(
@@ -533,8 +630,10 @@ async def revise_final_answer(
     catalog: EvidenceCatalog | None = None,
     sources: list[RetrievedSource] | None = None,
     document_ids: list[str] | None = None,
+    question: str | None = None,
     collect_warnings: list[ValidationWarning] | None = None,
     max_correction_passes: int | None = None,
+    correlation_id: str | None = None,
 ) -> str:
     """Produce a grounded Final Ruling with bounded correction and O4 fallback.
 
@@ -551,6 +650,7 @@ async def revise_final_answer(
         run_grounded_revision,
     )
 
+    reset_stage_llm_telemetry()
     outcome = await run_grounded_revision(
         witness=witness,
         verdicts=verdicts,
@@ -558,6 +658,7 @@ async def revise_final_answer(
         catalog=catalog,
         sources=sources,
         document_ids=document_ids,
+        question=question,
         collect_warnings=collect_warnings,
         call_llm=_call_llm_with_retry,
         max_correction_passes=(
@@ -566,5 +667,19 @@ async def revise_final_answer(
             else max_correction_passes
         ),
         operational_errors=REVISION_OPERATIONAL_ERRORS,
+        correlation_id=correlation_id,
     )
+    observed = stage_llm_telemetry()
+    revise_final_answer.last_telemetry = {  # type: ignore[attr-defined]
+        "logical_llm_calls": observed["logical_llm_calls"],
+        "provider_retries": observed["provider_retries"],
+        "provider_attempts": observed["provider_attempts"],
+        "provider_sdk_retries": None,
+        "correction_attempts": max(0, outcome.generation_passes - 1),
+        "generation_passes": outcome.generation_passes,
+        "semantic_assessment_calls": outcome.semantic_assessment_calls,
+        "authorized_chunk_ids": list(outcome.authorized_chunk_ids),
+        "used_fallback": outcome.used_fallback,
+        "duration_ms": None,
+    }
     return outcome.final_answer

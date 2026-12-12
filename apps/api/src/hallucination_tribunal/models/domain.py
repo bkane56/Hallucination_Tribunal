@@ -107,6 +107,8 @@ class JudgeVerdict(BaseModel):
     explanation: str
     supporting_sources: LlmStrList = Field(default_factory=list)
     recommended_revision: str | None = None
+    # Optional E.4.1 field; absent on historical results.
+    evidence_adequacy: str | None = None
 
 
 class EvidenceOrigin(str, Enum):
@@ -185,6 +187,20 @@ class MaterialContradiction(BaseModel):
     supporting_sources: list[str] = Field(default_factory=list)
 
 
+class StageTelemetryRecord(BaseModel):
+    """Application-observed stage timing and LLM accounting."""
+
+    stage: str
+    latency_ms: float | None = None
+    retrieval_latency_ms: float | None = None
+    logical_llm_calls: int | None = None
+    provider_retries: int | None = None
+    provider_attempts: int | None = None
+    # SDK-internal retries are not observable at the application layer.
+    provider_sdk_retries: int | None = None
+    correction_attempts: int | None = None
+
+
 class EffectiveRunConfiguration(BaseModel):
     method: str | None = None
     final_k: int | None = None
@@ -223,3 +239,5 @@ class TribunalResult(BaseModel):
     material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
     material_contradiction_count: int = 0
     verdict_distribution: dict[str, int] = Field(default_factory=dict)
+    revision_evidence_chunk_ids: list[str] = Field(default_factory=list)
+    stage_telemetry: list[StageTelemetryRecord] = Field(default_factory=list)

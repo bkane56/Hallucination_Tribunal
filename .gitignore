@@ -31,6 +31,12 @@ data/uploads/*
 !data/uploads/.gitkeep
 data/chroma/*
 !data/chroma/.gitkeep
+data/diagnostics/*
+!data/diagnostics/.gitkeep
+data/evals/phase_e4_live/last_run.json
+data/evals/phase_e4_live/*.json
+!data/evals/phase_e4_live/cases.json
+!data/evals/phase_e4_live/README.md
 data/*.db
 
 # test files

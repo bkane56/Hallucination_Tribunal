@@ -11,6 +11,7 @@ from hallucination_tribunal.constants.tribunal import (
     SEMANTIC_OUTCOME_NEWLY_INTRODUCED_UNGROUNDED,
     SEMANTIC_OUTCOME_SUPPORTED_BY_EVIDENCE,
     WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_VALIDATION_FALLBACK,
     WARNING_REVISION_CORRECTION_APPLIED,
     WARNING_REVISION_NEW_CLAIM,
 )
@@ -107,7 +108,7 @@ async def test_correction_successfully_removes_ungrounded_content():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction" and prompts.count("claim_extraction") == 1:
+        if prompt_name in ("claim_extraction", "revision_claim_extraction") and sum(1 for p in prompts if p in ("claim_extraction", "revision_claim_extraction")) == 1:
             return {
                 "claims": [
                     {
@@ -225,7 +226,7 @@ async def test_correction_failure_triggers_conservative_fallback():
         "The provided documents do not contain enough evidence to answer this question."
     )
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     # E.3.1: unsuccessful correction must not claim CORRECTION_APPLIED.
     assert not any(
@@ -309,7 +310,7 @@ async def test_correction_budget_zero_uses_conservative_fallback():
     assert outcome.used_validated_draft is False
     assert "zebras" not in outcome.final_answer.lower()
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 
@@ -380,7 +381,7 @@ async def test_collect_warnings_receives_fallback_codes():
         call_llm=call_llm,
         collect_warnings=collected,
     )
-    assert any(w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in collected)
+    assert any(w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in collected)
 
 
 @pytest.mark.asyncio
@@ -398,7 +399,7 @@ async def test_correction_success_collects_warnings_on_happy_path():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction" and "Extra planet" in user_content:
+        if prompt_name in ("claim_extraction", "revision_claim_extraction") and "Extra planet" in user_content:
             return {
                 "claims": [
                     {
@@ -461,7 +462,7 @@ async def test_correction_llm_failure_falls_back():
                 "final_answer": "Approval is required. Invented moons.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -493,7 +494,7 @@ async def test_correction_llm_failure_falls_back():
     )
     assert outcome.used_fallback is True
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 

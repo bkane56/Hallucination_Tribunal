@@ -7,6 +7,7 @@ import { api } from "@/lib/api/client";
 vi.mock("@/lib/api/client", () => ({
   api: {
     askTribunal: vi.fn(),
+    listDocuments: vi.fn(),
   },
 }));
 
@@ -52,6 +53,20 @@ const baseResult = {
 describe("TribunalPanel", () => {
   beforeEach(() => {
     vi.mocked(api.askTribunal).mockReset();
+    vi.mocked(api.listDocuments).mockReset();
+    vi.mocked(api.listDocuments).mockResolvedValue({
+      documents: [
+        {
+          document_id: "doc-a",
+          filename: "policy.md",
+          file_type: "md",
+          chunk_count: 1,
+          status: "indexed",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    });
   });
 
   it("runs tribunal and shows final ruling", async () => {
@@ -130,6 +145,91 @@ describe("TribunalPanel", () => {
     expect(screen.getByText(/claim_id: claim-1/)).toBeInTheDocument();
   });
 
+  it("distinguishes prosecutor failure from successful no-objection", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({
+      ...baseResult,
+      prosecutor_objections: [],
+      validation_warnings: [
+        {
+          code: "PROSECUTOR_LLM_FAILED",
+          message: "Prosecutor LLM failed after retry: TimeoutError",
+        },
+      ],
+    });
+    render(<TribunalPanel />);
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "prosecutor fail?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    expect(
+      await screen.findByText(/Prosecutor stage failed, returned a malformed response/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No objections raised.")).not.toBeInTheDocument();
+  });
+
+  it("does not treat wholly rejected objections as no-objection success", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({
+      ...baseResult,
+      prosecutor_objections: [],
+      validation_warnings: [
+        {
+          code: "PROSECUTOR_ALL_OBJECTIONS_REJECTED",
+          message: "none valid",
+        },
+      ],
+    });
+    render(<TribunalPanel />);
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "rejected?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    expect(
+      await screen.findByText(/all objections rejected/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No objections raised.")).not.toBeInTheDocument();
+  });
+
+  it("sends undefined document_ids for all-documents mode by default", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({ ...baseResult });
+    render(<TribunalPanel />);
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "scope all?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    await screen.findByText("Final Ruling");
+    expect(api.askTribunal).toHaveBeenCalledWith("scope all?", undefined);
+  });
+
+  it("sends empty document_ids when no-documents mode is selected", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({ ...baseResult });
+    render(<TribunalPanel />);
+    await userEvent.click(screen.getByLabelText("Select no documents"));
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "scope none?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    await screen.findByText("Final Ruling");
+    expect(api.askTribunal).toHaveBeenCalledWith("scope none?", []);
+  });
+
+  it("sends selected document ids when selection mode is used", async () => {
+    vi.mocked(api.askTribunal).mockResolvedValue({ ...baseResult });
+    render(<TribunalPanel />);
+    await userEvent.click(screen.getByLabelText("Search selected documents"));
+    await userEvent.click(await screen.findByLabelText("Select policy.md"));
+    await userEvent.type(
+      screen.getByLabelText("Question for the tribunal"),
+      "scope selected?"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    await screen.findByText("Final Ruling");
+    expect(api.askTribunal).toHaveBeenCalledWith("scope selected?", ["doc-a"]);
+  });
+
   it("shows revision fallback notice under Final Ruling", async () => {
     vi.mocked(api.askTribunal).mockResolvedValue({
       ...baseResult,
@@ -147,9 +247,9 @@ describe("TribunalPanel", () => {
       "fallback?"
     );
     await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      /Conservative fallback applied/
-    );
+    expect(
+      await screen.findByText(/Conservative fallback applied\. This Final Ruling/)
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Revision notices")).toBeInTheDocument();
     expect(screen.getByText("REVISION_CONSERVATIVE_FALLBACK")).toBeInTheDocument();
     expect(screen.queryByLabelText("Validation Warnings")).not.toBeInTheDocument();

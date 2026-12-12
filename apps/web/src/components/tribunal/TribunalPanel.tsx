@@ -1,31 +1,101 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
-import type { TribunalResult } from "@/lib/types";
+import type { Document, TribunalResult } from "@/lib/types";
 import { formatReliability, verdictColor } from "@/lib/utils";
 import { ClaimDocket } from "./ClaimDocket";
 import { FinalRuling } from "./FinalRuling";
 import { ValidationWarnings } from "./ValidationWarnings";
+
+type DocumentSelectionMode = "all" | "selected" | "none";
+
+const PROSECUTOR_FAILURE_CODES = new Set([
+  "PROSECUTOR_LLM_FAILED",
+  "PROSECUTOR_MALFORMED_OBJECTION",
+  "PROSECUTOR_ALL_OBJECTIONS_REJECTED",
+  "PROSECUTOR_INVALID_OBJECTION_TYPE",
+]);
 
 export function TribunalPanel() {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TribunalResult | null>(null);
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [docLoadError, setDocLoadError] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState<DocumentSelectionMode>("all");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api.listDocuments();
+        if (!cancelled) {
+          setDocuments(data.documents ?? []);
+          setDocLoadError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setDocLoadError(
+            err instanceof Error ? err.message : "Failed to load documents"
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function resolveDocumentIds(): string[] | null | undefined {
+    if (selectionMode === "all") {
+      return undefined;
+    }
+    if (selectionMode === "none") {
+      return [];
+    }
+    return selectedIds;
+  }
+
+  function selectionSummary(): string {
+    if (selectionMode === "all") {
+      return "Searching all documents (unrestricted corpus).";
+    }
+    if (selectionMode === "none") {
+      return "Explicitly selected no documents (authorized set is empty).";
+    }
+    if (selectedIds.length === 0) {
+      return "Select one or more documents, or choose another mode.";
+    }
+    return `Searching ${selectedIds.length} selected document(s).`;
+  }
 
   async function runTribunal() {
     if (!question.trim()) return;
+    if (selectionMode === "selected" && selectedIds.length === 0) {
+      setError("Select at least one document, or choose All / None.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const data = await api.askTribunal(question.trim());
+      const data = await api.askTribunal(question.trim(), resolveDocumentIds());
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tribunal failed");
     } finally {
       setLoading(false);
     }
+  }
+
+  function toggleDocument(documentId: string) {
+    setSelectedIds((prev) =>
+      prev.includes(documentId)
+        ? prev.filter((id) => id !== documentId)
+        : [...prev, documentId]
+    );
   }
 
   return (
@@ -39,6 +109,77 @@ export function TribunalPanel() {
           className="min-h-[100px] w-full rounded-md border border-paper-line bg-white px-3 py-2 text-sm"
           aria-label="Question for the tribunal"
         />
+
+        <fieldset className="mt-4 space-y-2">
+          <legend className="text-sm font-medium text-charcoal">
+            Document selection
+          </legend>
+          <p className="text-xs text-slate-gray" role="status">
+            {selectionSummary()}
+          </p>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="radio"
+                name="document-selection-mode"
+                checked={selectionMode === "all"}
+                onChange={() => setSelectionMode("all")}
+                aria-label="Search all documents"
+              />
+              All documents
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="radio"
+                name="document-selection-mode"
+                checked={selectionMode === "selected"}
+                onChange={() => setSelectionMode("selected")}
+                aria-label="Search selected documents"
+              />
+              Selected documents
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="radio"
+                name="document-selection-mode"
+                checked={selectionMode === "none"}
+                onChange={() => setSelectionMode("none")}
+                aria-label="Select no documents"
+              />
+              No documents
+            </label>
+          </div>
+          {selectionMode === "selected" && (
+            <div
+              className="max-h-40 overflow-y-auto rounded border border-paper-line bg-white p-2 text-sm"
+              aria-label="Document checklist"
+            >
+              {docLoadError && (
+                <p className="text-overruled-red" role="alert">
+                  {docLoadError}
+                </p>
+              )}
+              {!docLoadError && documents.length === 0 && (
+                <p className="text-slate-gray">No indexed documents available.</p>
+              )}
+              {documents.map((doc) => (
+                <label
+                  key={doc.document_id}
+                  className="flex items-center gap-2 py-1"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(doc.document_id)}
+                    onChange={() => toggleDocument(doc.document_id)}
+                    aria-label={`Select ${doc.filename}`}
+                  />
+                  <span>{doc.filename}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
+
         <button
           type="button"
           disabled={loading || !question.trim()}
@@ -83,6 +224,18 @@ export function TribunalPanel() {
             </div>
           </div>
 
+          {result.effective_configuration && (
+            <p className="text-xs text-slate-gray" role="status">
+              Run document scope:{" "}
+              {result.effective_configuration.document_ids === undefined ||
+              result.effective_configuration.document_ids === null
+                ? "unrestricted (all documents)"
+                : result.effective_configuration.document_ids.length === 0
+                  ? "explicitly empty"
+                  : `${result.effective_configuration.document_ids.length} selected`}
+            </p>
+          )}
+
           <section className="rounded-lg border border-paper-line bg-ivory p-4">
             <h3 className="mb-2 font-semibold">Evidence Locker</h3>
             <div className="space-y-2 text-sm">
@@ -105,17 +258,45 @@ export function TribunalPanel() {
 
           <section className="rounded-lg border border-paper-line bg-ivory p-4">
             <h3 className="mb-2 font-semibold">Prosecutor Objections</h3>
-            {result.prosecutor_objections.length === 0 ? (
-              <p className="text-sm text-slate-gray">No objections raised.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {result.prosecutor_objections.map((o) => (
-                  <li key={o.objection_id} className="rounded border border-paper-line p-2">
-                    <strong>{o.objection_type}:</strong> {o.explanation}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {(() => {
+              const warnings = result.validation_warnings ?? [];
+              const prosecutorFailed = warnings.some((w) =>
+                PROSECUTOR_FAILURE_CODES.has(w.code)
+              );
+              const zeroSuccess = warnings.some(
+                (w) => w.code === "PROSECUTOR_ZERO_OBJECTIONS"
+              );
+              if (prosecutorFailed && result.prosecutor_objections.length === 0) {
+                return (
+                  <p className="text-sm text-overruled-red" role="status">
+                    Prosecutor stage failed, returned a malformed response, or
+                    had all objections rejected. An empty objection list here is
+                    not a successful no-objection outcome.
+                  </p>
+                );
+              }
+              if (result.prosecutor_objections.length === 0) {
+                return (
+                  <p className="text-sm text-slate-gray">
+                    {zeroSuccess
+                      ? "No objections raised."
+                      : "No objections raised."}
+                  </p>
+                );
+              }
+              return (
+                <ul className="space-y-2 text-sm">
+                  {result.prosecutor_objections.map((o) => (
+                    <li
+                      key={o.objection_id}
+                      className="rounded border border-paper-line p-2"
+                    >
+                      <strong>{o.objection_type}:</strong> {o.explanation}
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
           </section>
 
           <ValidationWarnings

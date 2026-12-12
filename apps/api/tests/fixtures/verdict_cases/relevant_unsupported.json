@@ -2,7 +2,7 @@
   "name": "relevant_unsupported",
   "claim_id": "claim-1",
   "claim_text": "Contractors must complete annual security training before production access.",
-  "expected_verdict": "Unsupported",
+  "expected_verdict": "Not Enough Evidence",
   "judge_evidence": [
     {
       "chunk_id": "training-policy",

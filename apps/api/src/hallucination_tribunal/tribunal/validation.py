@@ -10,11 +10,13 @@ from __future__ import annotations
 from typing import Any
 
 from hallucination_tribunal.constants.tribunal import (
+    CANONICAL_OBJECTION_TYPES,
     WARNING_DUPLICATE_CITATION,
     WARNING_DUPLICATE_OBJECTION,
     WARNING_DOCUMENT_SCOPE_VIOLATION,
     WARNING_MALFORMED_CHUNK_ID,
     WARNING_MALFORMED_CLAIM_ID,
+    WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE,
     WARNING_PROSECUTOR_MALFORMED_OBJECTION,
     WARNING_UNAUTHORIZED_CHUNK_ID,
     WARNING_UNKNOWN_CHUNK_ID,
@@ -117,7 +119,11 @@ def validate_citation_ids(
             warnings.extend(collected_warnings)
         return []
 
-    allowed_docs = set(document_ids) if document_ids else None
+    # None = unrestricted; empty list = explicitly empty authorized set.
+    if document_ids is None:
+        allowed_docs = None
+    else:
+        allowed_docs = set(document_ids)
     catalog_ids = set(catalog_chunk_ids) if catalog_chunk_ids is not None else None
     if catalog is not None and catalog_ids is None:
         catalog_ids = set(catalog.items.keys())
@@ -227,29 +233,61 @@ def validate_prosecutor_objections(
     objection_factory: Any = None,
     require_catalog_membership: bool = False,
 ) -> list[ProsecutorObjection]:
-    """Validate Prosecutor objections: claim IDs + agent-authorized citations."""
-    if not raw_objections:
+    """Validate Prosecutor objections: claim IDs + agent-authorized citations.
+
+    Only an explicit list is accepted. ``None``, missing payloads, and non-list
+    values are malformed. An empty list is valid and means zero objections.
+    Missing or blank ``objection_type`` is rejected; it is never defaulted.
+    """
+    if raw_objections is None:
+        if warnings is not None:
+            warnings.append(
+                ValidationWarning(
+                    code=WARNING_PROSECUTOR_MALFORMED_OBJECTION,
+                    message="Prosecutor objections field was missing or null",
+                )
+            )
+        return []
+    if isinstance(raw_objections, str):
+        if warnings is not None:
+            warnings.append(
+                ValidationWarning(
+                    code=WARNING_PROSECUTOR_MALFORMED_OBJECTION,
+                    message=(
+                        "Prosecutor objections payload was a string rather than "
+                        "a list"
+                    ),
+                )
+            )
         return []
     if not isinstance(raw_objections, list):
         if warnings is not None:
             warnings.append(
                 ValidationWarning(
                     code=WARNING_PROSECUTOR_MALFORMED_OBJECTION,
-                    message="Prosecutor objections payload was not a list",
+                    message=(
+                        "Prosecutor objections payload was not a list "
+                        f"(type={type(raw_objections).__name__})"
+                    ),
                 )
             )
         return []
 
     from uuid import uuid4
 
+    from hallucination_tribunal.constants.tribunal import (
+        WARNING_PROSECUTOR_ALL_OBJECTIONS_REJECTED,
+    )
     from hallucination_tribunal.models.domain import ProsecutorObjection as PO
 
     factory = objection_factory or PO.model_validate
     seen_claims: set[str] = set()
     objections: list[ProsecutorObjection] = []
+    rejected_entries = 0
 
     for item in raw_objections:
         if not isinstance(item, dict):
+            rejected_entries += 1
             if warnings is not None:
                 warnings.append(
                     ValidationWarning(
@@ -266,6 +304,7 @@ def validate_prosecutor_objections(
             context="objection",
         )
         if claim_id is None:
+            rejected_entries += 1
             continue
 
         if claim_id in seen_claims:
@@ -280,7 +319,6 @@ def validate_prosecutor_objections(
                     )
                 )
             continue
-        seen_claims.add(claim_id)
 
         filtered_sources = validate_citation_ids(
             item.get("contradicted_by_sources"),
@@ -294,16 +332,101 @@ def validate_prosecutor_objections(
             require_catalog_membership=require_catalog_membership,
         )
 
-        objections.append(
-            factory(
-                {
-                    "objection_id": str(uuid4()),
-                    "claim_id": claim_id,
-                    "objection_type": item.get("objection_type", "unsupported"),
-                    "explanation": item.get("explanation", ""),
-                    "missing_evidence": item.get("missing_evidence"),
-                    "contradicted_by_sources": filtered_sources,
-                }
+        if "objection_type" not in item:
+            rejected_entries += 1
+            if warnings is not None:
+                warnings.append(
+                    ValidationWarning(
+                        code=WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE,
+                        message=(
+                            "Rejected objection with missing objection_type; "
+                            "type is never defaulted"
+                        ),
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+
+        objection_type = item.get("objection_type")
+        if not isinstance(objection_type, str):
+            rejected_entries += 1
+            if warnings is not None:
+                warnings.append(
+                    ValidationWarning(
+                        code=WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE,
+                        message=(
+                            "Rejected objection with non-string objection_type "
+                            f"type={type(objection_type).__name__}"
+                        ),
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+        normalized_type = objection_type.strip().lower()
+        if not normalized_type:
+            rejected_entries += 1
+            if warnings is not None:
+                warnings.append(
+                    ValidationWarning(
+                        code=WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE,
+                        message="Rejected objection with blank objection_type",
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+        if normalized_type not in CANONICAL_OBJECTION_TYPES:
+            rejected_entries += 1
+            if warnings is not None:
+                warnings.append(
+                    ValidationWarning(
+                        code=WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE,
+                        message=(
+                            "Rejected objection with invalid objection_type="
+                            f"{objection_type!r}"
+                        ),
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+
+        try:
+            objections.append(
+                factory(
+                    {
+                        "objection_id": str(uuid4()),
+                        "claim_id": claim_id,
+                        "objection_type": normalized_type,
+                        "explanation": item.get("explanation", ""),
+                        "missing_evidence": item.get("missing_evidence"),
+                        "contradicted_by_sources": filtered_sources,
+                    }
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - reject malformed entries safely
+            rejected_entries += 1
+            if warnings is not None:
+                warnings.append(
+                    ValidationWarning(
+                        code=WARNING_PROSECUTOR_MALFORMED_OBJECTION,
+                        message=(
+                            "Rejected malformed prosecutor objection entry: "
+                            f"{type(exc).__name__}"
+                        ),
+                        claim_id=claim_id,
+                    )
+                )
+            continue
+        # Only mark the claim as seen after a valid objection is retained.
+        seen_claims.add(claim_id)
+
+    if raw_objections and not objections and rejected_entries > 0 and warnings is not None:
+        warnings.append(
+            ValidationWarning(
+                code=WARNING_PROSECUTOR_ALL_OBJECTIONS_REJECTED,
+                message=(
+                    "Prosecutor returned objection entries but none were valid; "
+                    "empty retained list is not a successful zero-objection outcome"
+                ),
             )
         )
     return objections

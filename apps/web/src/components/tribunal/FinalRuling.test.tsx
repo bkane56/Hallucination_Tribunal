@@ -3,6 +3,24 @@ import { describe, expect, it } from "vitest";
 import { FinalRuling } from "@/components/tribunal/FinalRuling";
 
 describe("FinalRuling", () => {
+  it("treats validation fallback as conservative fallback notice", () => {
+    render(
+      <FinalRuling
+        finalAnswer="Insufficient evidence response."
+        validationWarnings={[
+          {
+            code: "REVISION_VALIDATION_FALLBACK",
+            message: "Validation failed; not necessarily documentary insufficiency",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Conservative fallback applied/
+    );
+    expect(screen.getByText("REVISION_VALIDATION_FALLBACK")).toBeInTheDocument();
+  });
+
   it("renders the final answer without revision notices when none exist", () => {
     render(<FinalRuling finalAnswer="Grounded final answer." />);
     expect(screen.getByText("Final Ruling")).toBeInTheDocument();

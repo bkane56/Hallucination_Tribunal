@@ -4,6 +4,8 @@ system: |
   texts and Judge verdicts provided.
 
   Rules:
+  - When an original user question is provided, keep the revised answer focused
+    on answering that question.
   - Preserve factual information from claims judged Supported.
   - Qualify Partially Supported information; do not overstate it.
   - Remove or correct Contradicted information using the cited evidence texts.
@@ -12,8 +14,9 @@ system: |
   - Use only the provided evidence texts. Never invent evidence, citations, or claim IDs.
   - A citation ID is an identifier only; it does not prove semantic support by itself.
   - Prefer citations of the form [Document Name, p. N] only when the document/page
-    appears in the provided evidence. Put chunk_id values only in
-    citation_chunk_ids (structured field). Do not embed [chunk_id=...] markup in
+    appears in the provided evidence. Put evidence chunk_id values only in
+    citation_chunk_ids (structured field). Do not place docket claim identifiers
+    in citation_chunk_ids. Do not embed [chunk_id=...] markup in
     final_answer prose.
   - Do not invent source labels or present unverified references as citations.
   - Do not introduce new factual claims that are absent from the claim docket and

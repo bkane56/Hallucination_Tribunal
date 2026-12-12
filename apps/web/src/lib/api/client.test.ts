@@ -202,5 +202,26 @@ describe("api client", () => {
         headers: { "Content-Type": "application/json" },
       })
     );
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)
+    );
+    expect(body.document_ids).toEqual(["doc-1"]);
+  });
+
+  it("omits document_ids when unrestricted and sends [] when empty", async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({ question: "q", final_answer: "a" }),
+    } as Response);
+
+    await api.askTribunal("Unrestricted?");
+    let body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)
+    );
+    expect(body).not.toHaveProperty("document_ids");
+
+    await api.askTribunal("Empty auth?", []);
+    body = JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body));
+    expect(body.document_ids).toEqual([]);
   });
 });

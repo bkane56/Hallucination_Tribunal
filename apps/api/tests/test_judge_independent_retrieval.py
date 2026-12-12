@@ -329,8 +329,9 @@ async def test_adequate_retrieval_without_support_is_unsupported(
                 "verdict": "Unsupported",
                 "confidence": 0.7,
                 "relevance": "on_topic",
+                "evidence_adequacy": "adequate_examined",
                 "explanation": "On-topic evidence does not substantiate two approvals.",
-                "supporting_sources": [],
+                "supporting_sources": ["weekend-policy"],
             }
         ]
     }
@@ -697,7 +698,12 @@ async def test_flag_off_skips_judge_independent_retrieval(
     result = await TribunalOrchestrator().run("Question?")
     assert mock_retrieval.retrieve.await_count == 1
     assert result.evidence_catalog is None
-    assert result.retrieval_traces == []
+    assert [trace.stage.value for trace in result.retrieval_traces] == [
+        "witness",
+        "prosecutor",
+        "judge",
+    ]
+    assert result.retrieval_traces[0].source_ids == ["shared"]
     # V1 generate_verdicts: no judge_sources kwarg.
     assert mock_verdicts.await_args.kwargs == {} or "judge_sources" not in (
         mock_verdicts.await_args.kwargs or {}

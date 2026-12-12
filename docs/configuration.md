@@ -31,6 +31,11 @@ Environment variables for the Hallucination Tribunal monorepo. Copy [`.env.examp
 | `CHUNK_OVERLAP` | `150` | yes | optional | Chunk overlap |
 | `TOP_K_DEFAULT` | `6` | yes | optional | Default retrieval top-k |
 | `RETRIEVAL_MODE` | `hybrid` | yes | yes | `vector` or `hybrid` |
+| `TRIBUNAL_INDEPENDENT_RETRIEVAL` | `false` | yes | yes | Independent Prosecutor/Judge retrieval (default remains false) |
+| `REVISION_MAX_CHUNK_CHARS` | (chunk_size) | optional | optional | Per-chunk revision evidence budget; must be >= `CHUNK_SIZE` |
+| `REVISION_MAX_TOTAL_CHARS` | `12000` | optional | optional | Total revision evidence budget |
+| `TRIBUNAL_DEV_DIAGNOSTICS` | `false` | optional | no | Local diagnostics only; blocked when `APP_ENV` is production/staging or on Vercel |
+| `DIAGNOSTICS_DIRECTORY` | `./data/diagnostics` | optional | no | Local diagnostic artifact directory |
 | `EMBEDDING_BATCH_SIZE` | `16` | yes | optional | Embedding batch size |
 | `OLLAMA_EMBEDDING_TIMEOUT` | `90` | optional | optional | Ollama embed timeout (seconds) |
 | `OLLAMA_LLM_TIMEOUT` | `180` | optional | optional | Ollama LLM timeout (seconds) |

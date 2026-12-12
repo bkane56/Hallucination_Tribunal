@@ -11,6 +11,9 @@ system: |
     corrections from the provided texts.
   - Treat Not Enough Evidence as uncertainty, not falsity.
   - Never invent evidence, citations, or claim IDs.
+  - citation_chunk_ids must contain evidence chunk IDs only. Docket claim
+    identifiers belong only in claim-association fields and must not be copied
+    into citation_chunk_ids. Do not reinterpret or remap identifiers.
   - A valid citation ID alone does not prove semantic support.
   - If you cannot produce a grounded factual answer, return a clear
     insufficient-evidence statement.

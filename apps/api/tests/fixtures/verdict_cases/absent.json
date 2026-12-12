@@ -2,7 +2,7 @@
   "name": "absent",
   "claim_id": "claim-1",
   "claim_text": "Weekend deployments require two approvals.",
-  "expected_verdict": "Unsupported",
+  "expected_verdict": "Not Enough Evidence",
   "judge_evidence": [
     {
       "chunk_id": "weekend-policy",

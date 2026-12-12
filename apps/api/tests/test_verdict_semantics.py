@@ -172,14 +172,17 @@ def test_support_without_citation_forces_nee_missing_citation():
     assert any(w.code == WARNING_MISSING_CITATION for w in warnings)
 
 
-def test_unsupported_allows_empty_citations_when_on_topic_and_adequate():
+def test_unsupported_on_topic_without_examined_citations_forces_nee():
+    """on_topic alone does not establish adequate examined evidence (E.4)."""
+    warnings: list[ValidationWarning] = []
     gated = apply_mechanical_verdict_gates(
         _verdict(label=Verdict.UNSUPPORTED, sources=[]),
         search_status=ClaimSearchStatus.ADEQUATE,
         relevance=RELEVANCE_ON_TOPIC,
+        warnings=warnings,
     )
-    assert gated.verdict == Verdict.UNSUPPORTED
-    assert gated.supporting_sources == []
+    assert gated.verdict == Verdict.NOT_ENOUGH_EVIDENCE
+    assert any(w.code == WARNING_MISSING_CITATION for w in warnings)
 
 
 def test_partial_with_prevalidated_cites_preserved():

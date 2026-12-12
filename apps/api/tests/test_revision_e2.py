@@ -15,9 +15,9 @@ from hallucination_tribunal.constants.tribunal import (
     EXTRACTION_COVERAGE_COMPLETE,
     EXTRACTION_COVERAGE_INCOMPLETE,
     EXTRACTION_COVERAGE_INCONCLUSIVE,
-    MAX_CHUNK_CHARS_IN_REVISION,
     SEMANTIC_OUTCOME_SUPPORTED_BY_EVIDENCE,
     WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_VALIDATION_FALLBACK,
     WARNING_REVISION_CORRECTION_APPLIED,
     WARNING_REVISION_EVIDENCE_TRUNCATED,
     WARNING_REVISION_INCOMPLETE_EXTRACTION,
@@ -282,7 +282,7 @@ async def test_incomplete_extraction_correction_then_complete():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction" and prompts.count("claim_extraction") == 1:
+        if prompt_name in ("claim_extraction", "revision_claim_extraction") and sum(1 for p in prompts if p in ("claim_extraction", "revision_claim_extraction")) == 1:
             return {
                 "claims": [
                     {
@@ -369,7 +369,7 @@ async def test_repeated_incomplete_extraction_falls_back():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -407,7 +407,7 @@ async def test_repeated_incomplete_extraction_falls_back():
     assert outcome.used_fallback is True
     assert outcome.final_answer != "Witness unicorns"
     assert "cures cancer" not in outcome.final_answer.lower()
-    assert any(w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings)
+    assert any(w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +530,8 @@ def test_truncation_omits_budgeted_chunks_and_preserves_catalog_text():
         ],
         sources=sources,
         max_chunk_chars=80,
-        max_total_chars=200,
+        # Budget is enforced on the fenced evidence string; leave room for envelope.
+        max_total_chars=500,
     )
     assert "s1" in pack.supplied_chunk_ids
     # s2 may be omitted by total budget or truncated; either way catalog text intact.
@@ -571,7 +572,7 @@ def test_cite_omitted_chunk_fails_semantic():
 
 
 def test_revision_and_assessment_share_same_supplied_text():
-    text = "PREFIX " + ("X" * (MAX_CHUNK_CHARS_IN_REVISION + 50)) + " SUFFIX_ONLY"
+    text = "PREFIX " + ("X" * 950) + " SUFFIX_ONLY"  # oversized vs default chunk_size=900
     pack = assemble_revision_evidence(
         [_claim("c1", "Prefix claim.")],
         [_verdict("c1", Verdict.SUPPORTED, ["s1"])],

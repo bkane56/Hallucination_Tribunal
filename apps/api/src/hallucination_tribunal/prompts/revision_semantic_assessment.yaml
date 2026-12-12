@@ -19,6 +19,11 @@ system: |
     conditions, unless evidence supports the revised assertion.
   - Accept legitimate paraphrases and equivalent numeric forms (for example 0.05
     and 5%) when meaning is preserved and evidence supports them.
+  - Temporal relationships and qualifications must be preserved. Converting a
+    historical assertion into a present-tense assertion can change factual
+    meaning. If the source assertion is "The group included Alice and Bob.",
+    "Alice was a member of the group." can preserve that historical meaning,
+    while "Alice is a member of the group." can change it.
   - Accept a supported subset / appropriate qualification of a Partially Supported
     docket claim when evidence supports that subset.
   - Accept an evidence-grounded correction of a Contradicted docket claim when

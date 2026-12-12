@@ -14,8 +14,109 @@ MAX_FINAL_K = 20
 
 # Prompt / revision budgets
 MAX_EVIDENCE_CHARS_PER_AGENT = 12000
-MAX_CHUNK_CHARS_IN_REVISION = 800
+# Per-chunk revision evidence limit is settings-driven (default: chunk_size).
+# Do not reintroduce a competing hardcoded per-chunk default.
 MAX_REVISION_CORRECTION_PASSES = 1
+# Bounded Witness extraction faithfulness correction (E.4.1).
+MAX_CLAIM_EXTRACTION_CORRECTION_PASSES = 1
+
+# Controlled Final Ruling when claim extraction fails and no validated claims remain.
+CLAIM_EXTRACTION_FAILURE_ANSWER = (
+    "The Tribunal could not reliably validate the factual claims extracted "
+    "from the Witness answer. No verified ruling can be issued."
+)
+CLAIM_EXTRACTION_FAILURE_NOTICE = (
+    "Claim extraction failed before a verified ruling could be issued. "
+    "This is a processing failure, not a genuine insufficient-evidence abstention."
+)
+JUDGE_CITATION_FAILURE_ANSWER = (
+    "The Tribunal could not validate the citations supporting its verdicts. "
+    "No verified Final Ruling can be issued."
+)
+JUDGE_CITATION_FAILURE_NOTICE = (
+    "Judge citation validation failed and prevented a verified Final Ruling. "
+    "This is a citation validation failure, not genuine insufficient evidence."
+)
+REVISION_VALIDATION_FAILURE_ANSWER = (
+    "The Tribunal could not validate the revised answer after correction. "
+    "No verified Final Ruling can be issued."
+)
+REVISION_VALIDATION_FAILURE_NOTICE = (
+    "Final Revision validation failed after bounded correction. "
+    "This is a revision validation failure, not genuine insufficient evidence."
+)
+
+# Canonical Prosecutor objection types (E.4.2)
+OBJECTION_TYPE_UNSUPPORTED = "unsupported"
+OBJECTION_TYPE_CONTRADICTED = "contradicted"
+OBJECTION_TYPE_MISSING_EVIDENCE = "missing_evidence"
+OBJECTION_TYPE_OVERCLAIM = "overclaim"
+OBJECTION_TYPE_CITATION_MISMATCH = "citation_mismatch"
+OBJECTION_TYPE_OTHER_MATERIAL = "other_material"
+CANONICAL_OBJECTION_TYPES = frozenset(
+    {
+        OBJECTION_TYPE_UNSUPPORTED,
+        OBJECTION_TYPE_CONTRADICTED,
+        OBJECTION_TYPE_MISSING_EVIDENCE,
+        OBJECTION_TYPE_OVERCLAIM,
+        OBJECTION_TYPE_CITATION_MISMATCH,
+        OBJECTION_TYPE_OTHER_MATERIAL,
+    }
+)
+
+# Witness claim-extraction faithfulness (E.4.1)
+CLAIM_EXTRACTION_FAITHFULNESS_COMPLETE = "complete"
+CLAIM_EXTRACTION_FAITHFULNESS_INCOMPLETE = "incomplete"
+CLAIM_EXTRACTION_FAITHFULNESS_INCONCLUSIVE = "inconclusive"
+CLAIM_EXTRACTION_FAITHFULNESS_UNFAITHFUL = "unfaithful"
+CLAIM_EXTRACTION_FAITHFULNESS_STATUSES = frozenset(
+    {
+        CLAIM_EXTRACTION_FAITHFULNESS_COMPLETE,
+        CLAIM_EXTRACTION_FAITHFULNESS_INCOMPLETE,
+        CLAIM_EXTRACTION_FAITHFULNESS_INCONCLUSIVE,
+        CLAIM_EXTRACTION_FAITHFULNESS_UNFAITHFUL,
+    }
+)
+CLAIM_EXTRACTION_FAITHFULNESS_ACCEPTABLE = frozenset(
+    {CLAIM_EXTRACTION_FAITHFULNESS_COMPLETE}
+)
+WARNING_CLAIM_EXTRACTION_UNFAITHFUL = "CLAIM_EXTRACTION_UNFAITHFUL"
+WARNING_CLAIM_EXTRACTION_INCOMPLETE = "CLAIM_EXTRACTION_INCOMPLETE"
+WARNING_CLAIM_EXTRACTION_EMPTY = "CLAIM_EXTRACTION_EMPTY"
+WARNING_CLAIM_EXTRACTION_ORIGIN_INVALID = "CLAIM_EXTRACTION_ORIGIN_INVALID"
+WARNING_CLAIM_EXTRACTION_EXPANSION = "CLAIM_EXTRACTION_EXPANSION"
+WARNING_CLAIM_EXTRACTION_CORRECTED = "CLAIM_EXTRACTION_CORRECTED"
+WARNING_PROSECUTOR_INVALID_OBJECTION_TYPE = "PROSECUTOR_INVALID_OBJECTION_TYPE"
+WARNING_PROSECUTOR_ZERO_OBJECTIONS = "PROSECUTOR_ZERO_OBJECTIONS"
+WARNING_PROSECUTOR_ALL_OBJECTIONS_REJECTED = "PROSECUTOR_ALL_OBJECTIONS_REJECTED"
+WARNING_REVISION_VALIDATION_FALLBACK = "REVISION_VALIDATION_FALLBACK"
+WARNING_EVIDENCE_ADEQUACY_UNESTABLISHED = "EVIDENCE_ADEQUACY_UNESTABLISHED"
+WARNING_DIAGNOSTICS_WRITE_FAILED = "DIAGNOSTICS_WRITE_FAILED"
+
+# Judge evidence adequacy (E.4.1 H1) — model-reported; not inferred from retrieval.
+EVIDENCE_ADEQUACY_ADEQUATE_EXAMINED = "adequate_examined"
+EVIDENCE_ADEQUACY_INSUFFICIENT = "insufficient"
+EVIDENCE_ADEQUACY_UNCERTAIN = "uncertain"
+EVIDENCE_ADEQUACY_RETRIEVAL_FAILED_OR_ABSENT = "retrieval_failed_or_absent"
+EVIDENCE_ADEQUACY_VALUES = frozenset(
+    {
+        EVIDENCE_ADEQUACY_ADEQUATE_EXAMINED,
+        EVIDENCE_ADEQUACY_INSUFFICIENT,
+        EVIDENCE_ADEQUACY_UNCERTAIN,
+        EVIDENCE_ADEQUACY_RETRIEVAL_FAILED_OR_ABSENT,
+    }
+)
+
+# Extraction-local warning codes superseded after a successful correction pass.
+CLAIM_EXTRACTION_SUPERSEDED_WARNING_CODES = frozenset(
+    {
+        WARNING_CLAIM_EXTRACTION_UNFAITHFUL,
+        WARNING_CLAIM_EXTRACTION_INCOMPLETE,
+        WARNING_CLAIM_EXTRACTION_EMPTY,
+        WARNING_CLAIM_EXTRACTION_ORIGIN_INVALID,
+        WARNING_CLAIM_EXTRACTION_EXPANSION,
+    }
+)
 
 # Compatibility metadata versions (kept distinct per plan correction 4)
 RELIABILITY_SCORING_VERSION = "legacy_v1_mean"

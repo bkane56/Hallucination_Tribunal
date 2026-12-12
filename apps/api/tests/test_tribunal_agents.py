@@ -63,17 +63,35 @@ async def test_witness_with_sources(mock_llm, sources):
 @pytest.mark.asyncio
 @patch("hallucination_tribunal.tribunal.agents._call_llm_with_retry", new_callable=AsyncMock)
 async def test_extract_claims(mock_llm, sources):
-    mock_llm.return_value = {
-        "claims": [
-            {
-                "claim_text": "External LLM APIs require approval.",
-                "claim_type": "factual",
-                "cited_sources": ["ai_usage_policy.md"],
-                "extracted_from_sentence": "External LLM APIs require approval.",
+    async def side_effect(prompt_name, user_content, schema):
+        assert "Retrieved Evidence" not in user_content
+        if prompt_name == "claim_extraction":
+            return {
+                "claims": [
+                    {
+                        "claim_text": "External LLM APIs require approval.",
+                        "claim_type": "factual",
+                        "cited_sources": [],
+                        "extracted_from_sentence": (
+                            "External LLM APIs require approval."
+                        ),
+                    }
+                ]
             }
-        ]
-    }
-    witness = WitnessAnswer(answer_text="External LLM APIs require approval.", citations=[])
+        if prompt_name == "claim_extraction_faithfulness":
+            return {
+                "status": "complete",
+                "omitted_assertions": [],
+                "unfaithful_claim_ids": [],
+                "distorted_claim_ids": [],
+                "rationale": "Faithful",
+            }
+        raise AssertionError(f"unexpected prompt {prompt_name}")
+
+    mock_llm.side_effect = side_effect
+    witness = WitnessAnswer(
+        answer_text="External LLM APIs require approval.", citations=[]
+    )
     claims = await extract_claims(witness, sources)
     assert len(claims) == 1
 
@@ -92,12 +110,13 @@ async def test_generate_objections(mock_llm, sources):
                 "objection_type": "unsupported",
                 "explanation": "Policy requires approval.",
                 "missing_evidence": "Approval record",
-                "contradicted_by_sources": ["ai_usage_policy.md"],
+                "contradicted_by_sources": ["c1"],
             }
         ]
     }
     objections = await generate_objections(claims, witness, sources)
     assert len(objections) == 1
+    assert objections[0].contradicted_by_sources == ["c1"]
 
 
 @pytest.mark.asyncio
@@ -131,7 +150,7 @@ async def test_generate_verdicts(mock_llm, sources):
     objections = [
         ProsecutorObjection(
             claim_id="claim-1",
-            objection_type="none",
+            objection_type="unsupported",
             explanation="Supported by evidence.",
         )
     ]
@@ -142,13 +161,15 @@ async def test_generate_verdicts(mock_llm, sources):
                 "verdict": "Supported",
                 "confidence": 0.95,
                 "explanation": "Directly supported.",
-                "supporting_sources": ["ai_usage_policy.md"],
+                "supporting_sources": ["c1"],
                 "recommended_revision": None,
+                "relevance": "on_topic",
             }
         ]
     }
     verdicts = await generate_verdicts(claims, objections, witness, sources)
     assert verdicts[0].verdict == Verdict.SUPPORTED
+    assert verdicts[0].supporting_sources == ["c1"]
 
 
 @pytest.mark.asyncio
@@ -189,7 +210,7 @@ async def test_revise_final_answer(mock_llm):
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {

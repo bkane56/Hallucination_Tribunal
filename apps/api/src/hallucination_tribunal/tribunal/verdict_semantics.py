@@ -1,7 +1,8 @@
-"""Phase C/D: mechanical D2 verdict gates (deterministic; semantic assessment is Judge LLM).
+"""Phase C/D/E.4.1: mechanical D2 verdict gates (deterministic; semantic assessment is Judge LLM).
 
 Citation membership/authorization is handled by ``tribunal.validation`` before gates run.
-Gates enforce retrieval adequacy, overflow policy, relevance, and missing-citation NEE.
+Gates enforce retrieval adequacy, overflow policy, relevance, evidence adequacy,
+and missing-citation NEE.
 """
 
 from __future__ import annotations
@@ -9,7 +10,10 @@ from __future__ import annotations
 from enum import Enum
 
 from hallucination_tribunal.constants.tribunal import (
+    EVIDENCE_ADEQUACY_ADEQUATE_EXAMINED,
+    EVIDENCE_ADEQUACY_VALUES,
     WARNING_EMPTY_RETRIEVAL,
+    WARNING_EVIDENCE_ADEQUACY_UNESTABLISHED,
     WARNING_EVIDENCE_RELEVANCE_UNCERTAIN,
     WARNING_MISSING_CITATION,
     WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED,
@@ -65,6 +69,18 @@ def normalize_relevance(value: str | None) -> str | None:
     return _RELEVANCE_ALIASES.get(text, RELEVANCE_UNCERTAIN)
 
 
+def normalize_evidence_adequacy(value: str | None) -> str | None:
+    """Normalize Judge evidence_adequacy; unknown/blank become None (unestablished)."""
+    if value is None:
+        return None
+    text = str(value).strip().lower().replace("-", "_").replace(" ", "_")
+    if not text:
+        return None
+    if text in EVIDENCE_ADEQUACY_VALUES:
+        return text
+    return None
+
+
 def _force_nee(
     verdict: JudgeVerdict,
     *,
@@ -95,6 +111,7 @@ def apply_mechanical_verdict_gates(
     *,
     search_status: ClaimSearchStatus,
     relevance: str | None = None,
+    evidence_adequacy: str | None = None,
     warnings: list[ValidationWarning] | None = None,
     emit_status_warning: bool = False,
 ) -> JudgeVerdict:
@@ -102,6 +119,9 @@ def apply_mechanical_verdict_gates(
 
     ``supporting_sources`` are expected to already be agent-authorized and
     catalog-valid. Gates do not re-authorize or remap chunk IDs.
+
+    Retrieval ADEQUATE, citation membership, and on_topic relevance do not
+    independently establish evidence adequacy for Unsupported.
     """
     if search_status in {ClaimSearchStatus.EMPTY, ClaimSearchStatus.FAILED}:
         if emit_status_warning and warnings is not None:
@@ -133,6 +153,13 @@ def apply_mechanical_verdict_gates(
         )
 
     normalized_relevance = normalize_relevance(relevance)
+    # Prefer explicit argument; fall back to structured field on the verdict.
+    raw_adequacy = (
+        evidence_adequacy
+        if evidence_adequacy is not None
+        else getattr(verdict, "evidence_adequacy", None)
+    )
+    normalized_adequacy = normalize_evidence_adequacy(raw_adequacy)
 
     if (
         search_status == ClaimSearchStatus.OVERFLOW_UNVERIFIED
@@ -185,6 +212,44 @@ def apply_mechanical_verdict_gates(
             ),
         )
 
+    if verdict.verdict == Verdict.UNSUPPORTED:
+        # Citation membership is necessary but not sufficient.
+        if not verdict.supporting_sources:
+            return _force_nee(
+                verdict,
+                explanation_suffix=(
+                    "[Mechanical gate: Unsupported with on_topic relevance but no "
+                    "examined authorized citations; Not Enough Evidence.]"
+                ),
+                warnings=warnings,
+                warning_code=WARNING_MISSING_CITATION,
+                warning_message=(
+                    f"Unsupported verdict for claim {verdict.claim_id} reported "
+                    "on_topic without examined citations; forced Not Enough Evidence"
+                ),
+            )
+        # Explicit adequacy assessment required; ADEQUATE retrieval status is not enough.
+        if normalized_adequacy != EVIDENCE_ADEQUACY_ADEQUATE_EXAMINED:
+            reason = (
+                "missing_or_invalid"
+                if normalized_adequacy is None
+                else normalized_adequacy
+            )
+            return _force_nee(
+                verdict,
+                explanation_suffix=(
+                    "[Mechanical gate: Unsupported without evidence_adequacy="
+                    f"{EVIDENCE_ADEQUACY_ADEQUATE_EXAMINED} (got {reason}); "
+                    "Not Enough Evidence.]"
+                ),
+                warnings=warnings,
+                warning_code=WARNING_EVIDENCE_ADEQUACY_UNESTABLISHED,
+                warning_message=(
+                    f"Unsupported verdict for claim {verdict.claim_id} lacked "
+                    "established evidence adequacy; forced Not Enough Evidence"
+                ),
+            )
+
     if verdict.verdict in _SUPPORT_OR_CONFLICT and not verdict.supporting_sources:
         return _force_nee(
             verdict,
@@ -200,6 +265,9 @@ def apply_mechanical_verdict_gates(
             ),
         )
 
+    # Persist normalized adequacy on the verdict when provided.
+    if raw_adequacy is not None and verdict.evidence_adequacy != normalized_adequacy:
+        return verdict.model_copy(update={"evidence_adequacy": normalized_adequacy})
     return verdict
 
 
@@ -211,4 +279,5 @@ def nee_fallback_verdict(claim_id: str, explanation: str) -> JudgeVerdict:
         explanation=explanation,
         supporting_sources=[],
         recommended_revision=None,
+        evidence_adequacy=None,
     )

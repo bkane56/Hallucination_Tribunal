@@ -16,12 +16,12 @@ def format_context(sources: list) -> str:
     if not sources:
         return "No retrieved evidence available."
     parts = []
-    for i, src in enumerate(sources, 1):
+    for src in sources:
         page = f", page {src.page_number}" if src.page_number else ""
         section = f", section: {src.section_title}" if getattr(src, "section_title", None) else ""
         parts.append(
-            f"[Evidence {i}] Document: {src.filename}{page}{section}\n"
             f"Chunk ID: {src.chunk_id}\n"
+            f"Document: {src.filename}{page}{section}\n"
             f"Content: {src.text}\n"
         )
     return "\n".join(parts)

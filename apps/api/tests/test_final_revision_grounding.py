@@ -11,6 +11,7 @@ from hallucination_tribunal.constants.tribunal import (
     SEMANTIC_OUTCOME_NEWLY_INTRODUCED_UNGROUNDED,
     SEMANTIC_OUTCOME_SUPPORTED_BY_EVIDENCE,
     WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_VALIDATION_FALLBACK,
     WARNING_REVISION_EMPTY_EXTRACTION,
     WARNING_REVISION_INVALID_CITATION,
     WARNING_REVISION_NO_CLAIM_LINKED_EVIDENCE,
@@ -185,7 +186,7 @@ async def test_successful_evidence_grounded_revision():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -415,7 +416,7 @@ async def test_unsupported_and_nee_treated_as_uncertainty():
     assert outcome.used_fallback is True
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     assert any(
         w.code == WARNING_REVISION_NO_CLAIM_LINKED_EVIDENCE for w in outcome.warnings
@@ -554,10 +555,21 @@ def test_assemble_skips_unknown_claims_and_caps_budget():
         verdicts,
         sources=sources,
         max_chunk_chars=100,
-        max_total_chars=180,
+        max_total_chars=400,
     )
     assert "s1" in pack.supplied_chunk_ids
-    assert len(pack.evidence_block) <= 180 + 80  # soft bound with first block allowed
+    assert pack.entries[0].truncated is True
+    assert len(pack.evidence_block) <= 400
+    # First entry is also subject to the total budget (E.4.4).
+    omitted = assemble_revision_evidence(
+        claims,
+        verdicts,
+        sources=sources,
+        max_chunk_chars=100,
+        max_total_chars=50,
+    )
+    assert omitted.entries == []
+    assert "s1" in omitted.omitted_by_budget
 
 
 def test_parse_revision_llm_payload_rejects_non_object():
@@ -583,7 +595,7 @@ async def test_empty_evidence_path_does_not_call_llm():
     assert outcome.used_fallback is True
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 
@@ -644,7 +656,7 @@ async def test_malformed_revision_triggers_fallback():
     assert outcome.final_answer != "Witness draft about approval."
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 
@@ -752,7 +764,7 @@ async def test_fallback_never_equals_unverified_witness():
     # and must not be a silent pass-through of the Witness draft as validated ruling.
     assert outcome.used_fallback is True
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert outcome.final_answer != witness_text
@@ -770,7 +782,7 @@ async def test_claim_extraction_provider_timeout_falls_back():
                 "final_answer": "Approval is required.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             raise TimeoutError("extractor provider timeout")
         if prompt_name == "final_revision_correction":
             return {
@@ -790,7 +802,7 @@ async def test_claim_extraction_provider_timeout_falls_back():
     )
     assert outcome.used_fallback is True
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 

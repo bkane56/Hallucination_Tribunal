@@ -230,7 +230,7 @@ Place in a new constants module (Phase A), not scattered literals:
 | `DEFAULT_CANDIDATE_K_PER_BRANCH` | 12 | Hybrid branch candidate count (`2 * final_k` today) |
 | `MAX_FINAL_K` | 20 | Server-side ceiling (matches current API `le=20`) |
 | `MAX_EVIDENCE_CHARS_PER_AGENT` | 12000 | Prompt token budget for evidence blocks |
-| `MAX_CHUNK_CHARS_IN_REVISION` | 800 | Truncation when grounding revision |
+| `MAX_CHUNK_CHARS_IN_REVISION` | 800 | Historical plan constant for revision truncation. **Superseded (Phase E.4):** runtime uses settings-driven `revision_max_chunk_chars` (defaulting from `chunk_size`). The constant was removed from `constants/tribunal.py`; do not reintroduce a competing hardcoded default. |
 | `MAX_REVISION_CORRECTION_PASSES` | 1 | Bounded post-revision correction loops |
 | `RELIABILITY_SCORING_VERSION` | `legacy_v1_mean` | Numeric mean heuristic version (independent of overall policy) |
 | `OVERALL_VERDICT_POLICY_VERSION` | `v2_distribution_aggregate_v1` | Overall-label aggregation policy version |
@@ -530,6 +530,8 @@ Apply D2 sufficient-search post-checks
 ---
 
 ### Phase E — Grounded final revision with bounded correction (R20-05, D4)
+
+**Closure:** Phase E implementation is complete. See [`docs/phase-e-closure.md`](phase-e-closure.md). Backend regression: 482 passed. Independent review approved. Phase F scoring transparency remains next.
 
 **Requirements:** R20-05; D4; tests 9, 10.
 

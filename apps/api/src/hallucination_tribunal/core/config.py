@@ -75,9 +75,19 @@ class Settings(BaseSettings):
     upload_directory: str = Field(default="./data/uploads")
     seed_directory: str = Field(default="./data/seed")
     evals_directory: str = Field(default="./data/evals")
+    diagnostics_directory: str = Field(default="./data/diagnostics")
 
     # V2: independent Prosecutor/Judge retrieval. Default false until Phases B+C+D pass.
     tribunal_independent_retrieval: bool = DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL
+
+    # E.4: local development diagnostics only. Flag alone cannot enable on
+    # production/staging APP_ENV or Vercel/serverless (see diagnostics_enabled).
+    tribunal_dev_diagnostics: bool = False
+
+    # E.4.4: revision evidence budgets (aligned with ingestion chunk_size).
+    # None means use chunk_size / MAX_EVIDENCE_CHARS_PER_AGENT defaults at runtime.
+    revision_max_chunk_chars: int | None = None
+    revision_max_total_chars: int | None = None
 
     @model_validator(mode="after")
     def apply_platform_defaults(self) -> "Settings":
@@ -93,6 +103,45 @@ class Settings(BaseSettings):
         if uses_openai and not self.openai_api_key.strip():
             raise ValueError(
                 "OPENAI_API_KEY is required when LLM_PROVIDER or EMBEDDING_PROVIDER is openai"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_revision_evidence_budgets(self) -> "Settings":
+        """Fail closed on incompatible or unbounded revision evidence settings."""
+        from hallucination_tribunal.constants.tribunal import (
+            MAX_EVIDENCE_CHARS_PER_AGENT,
+        )
+
+        per_chunk = (
+            self.revision_max_chunk_chars
+            if self.revision_max_chunk_chars is not None
+            else self.chunk_size
+        )
+        total = (
+            self.revision_max_total_chars
+            if self.revision_max_total_chars is not None
+            else MAX_EVIDENCE_CHARS_PER_AGENT
+        )
+        if per_chunk <= 0:
+            raise ValueError(
+                f"revision_max_chunk_chars must be positive; got {per_chunk}"
+            )
+        if total <= 0:
+            raise ValueError(
+                f"revision_max_total_chars must be positive; got {total}"
+            )
+        if per_chunk < self.chunk_size:
+            raise ValueError(
+                "revision_max_chunk_chars "
+                f"({per_chunk}) must be >= chunk_size ({self.chunk_size}) "
+                "so standard ingestion chunks remain eligible for full revision "
+                "evidence supply without forced truncation"
+            )
+        if per_chunk > total:
+            raise ValueError(
+                "revision_max_chunk_chars "
+                f"({per_chunk}) cannot exceed revision_max_total_chars ({total})"
             )
         return self
 

@@ -11,6 +11,7 @@ import pytest
 from hallucination_tribunal.constants.tribunal import (
     SEMANTIC_OUTCOME_SUPPORTED_BY_EVIDENCE,
     WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_VALIDATION_FALLBACK,
     WARNING_REVISION_CORRECTION_APPLIED,
     WARNING_REVISION_NEW_CLAIM,
     WARNING_REVISION_SEMANTIC_FAILED,
@@ -264,7 +265,7 @@ async def test_l3_unexpected_typeerror_in_validation_surfaces():
                 "final_answer": "Approval is required.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -307,7 +308,7 @@ async def test_l3_unexpected_keyerror_in_validation_surfaces():
                 "final_answer": "Approval is required.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -358,7 +359,7 @@ async def test_l3_provider_timeout_follows_safe_fallback():
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert outcome.final_answer != "Unverified witness"
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
 
 
@@ -393,7 +394,7 @@ async def test_successful_correction_does_not_leave_outstanding_defect_warnings(
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction" and prompts.count("claim_extraction") == 1:
+        if prompt_name in ("claim_extraction", "revision_claim_extraction") and sum(1 for p in prompts if p in ("claim_extraction", "revision_claim_extraction")) == 1:
             return {
                 "claims": [
                     {

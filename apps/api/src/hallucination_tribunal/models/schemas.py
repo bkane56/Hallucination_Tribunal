@@ -16,6 +16,7 @@ from hallucination_tribunal.models.domain import (
     ProsecutorObjection,
     RetrievedSource,
     RetrievalTrace,
+    StageTelemetryRecord,
     ValidationWarning,
     WitnessAnswer,
 )
@@ -118,6 +119,8 @@ class TribunalAskResponse(BaseModel):
     material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
     material_contradiction_count: int = 0
     verdict_distribution: dict[str, int] = Field(default_factory=dict)
+    revision_evidence_chunk_ids: list[str] = Field(default_factory=list)
+    stage_telemetry: list[StageTelemetryRecord] = Field(default_factory=list)
 
 
 class EvaluationCaseResult(BaseModel):

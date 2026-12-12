@@ -527,7 +527,9 @@ def test_semantic_request_includes_claims_and_authorized_evidence():
         factual_claims=[_claim("r1", "Aspirin reduces platelet aggregation.")],
         docket_claims=[_claim("c1", "Aspirin reduces platelet aggregation.")],
         verdicts=[_verdict("c1", Verdict.SUPPORTED, ["s1"])],
-        evidence_block="[chunk_id=s1] Content: Aspirin reduces platelet aggregation.\n",
+        evidence_block=(
+            "[chunk_id=s1] Content: Aspirin reduces platelet aggregation.\n"
+        ),
         authorized_chunk_ids={"s1"},
     )
     assert "r1" in content
@@ -625,7 +627,7 @@ async def test_integration_negation_falls_back_with_mocked_rejecting_assessor():
                 "final_answer": "Aspirin does not reduce platelet aggregation.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -676,7 +678,7 @@ async def test_integration_paraphrase_accepted_with_supporting_assessment():
                 "final_answer": paraphrase,
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -721,7 +723,7 @@ async def test_successful_correction_then_revalidation():
                 ),
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             stage["n"] += 1
             if stage["n"] == 1:
                 return {
@@ -807,7 +809,7 @@ async def test_failed_correction_conservative_fallback():
                 "final_answer": "Approval is required. Unicorns manage keys.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {

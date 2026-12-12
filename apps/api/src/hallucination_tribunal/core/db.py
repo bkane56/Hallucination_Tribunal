@@ -260,15 +260,18 @@ class Database:
     async def get_all_chunks(
         self, document_ids: list[str] | None = None
     ) -> list[Chunk]:
+        """Load chunks. ``None`` is unrestricted; ``[]`` returns no chunks."""
         async with self.session() as conn:
-            if document_ids:
+            if document_ids is None:
+                cursor = await conn.execute("SELECT * FROM chunks")
+            elif len(document_ids) == 0:
+                return []
+            else:
                 placeholders = ",".join("?" * len(document_ids))
                 cursor = await conn.execute(
                     f"SELECT * FROM chunks WHERE document_id IN ({placeholders})",
                     document_ids,
                 )
-            else:
-                cursor = await conn.execute("SELECT * FROM chunks")
             rows = await cursor.fetchall()
         return [self._row_to_chunk(row) for row in rows]
 

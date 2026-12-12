@@ -16,7 +16,10 @@ from pydantic import ValidationError
 from hallucination_tribunal.constants.tribunal import (
     SEMANTIC_OUTCOME_SUPPORTED_BY_EVIDENCE,
     WARNING_REVISION_CONSERVATIVE_FALLBACK,
+    WARNING_REVISION_VALIDATION_FALLBACK,
     WARNING_REVISION_CORRECTION_APPLIED,
+    WARNING_REVISION_EMPTY_EXTRACTION,
+    WARNING_REVISION_INCOMPLETE_EXTRACTION,
     WARNING_REVISION_NEW_CLAIM,
 )
 from hallucination_tribunal.core.providers.llm import OllamaModelUnavailableError
@@ -152,7 +155,7 @@ async def test_h1_provider_operational_errors_follow_safe_fallback(exc):
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert outcome.final_answer != witness
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     assert outcome.generation_passes <= 2
 
@@ -264,7 +267,7 @@ async def test_h1_httpx_timeout_on_correction_path_falls_back_without_success_wa
                 "final_answer": "Approval is required. Invented moons.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return _ungrounded_extraction()
         if prompt_name == "revision_semantic_assessment":
             return _rejecting_semantic(user_content)
@@ -283,7 +286,7 @@ async def test_h1_httpx_timeout_on_correction_path_falls_back_without_success_wa
     assert outcome.final_answer == INSUFFICIENT_EVIDENCE_ANSWER
     assert outcome.final_answer != "Unverified witness"
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     assert not any(
         w.code == WARNING_REVISION_CORRECTION_APPLIED for w in outcome.warnings
@@ -315,7 +318,7 @@ async def test_l_e31_successful_initial_revision_has_no_correction_warning():
                 "final_answer": "Approval is required.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return {
                 "claims": [
                     {
@@ -382,7 +385,7 @@ async def test_l_e31_failed_correction_does_not_emit_correction_applied():
                 "final_answer": "Approval is required. Invented moons.",
                 "citation_chunk_ids": ["s1"],
             }
-        if prompt_name == "claim_extraction":
+        if prompt_name in ("claim_extraction", "revision_claim_extraction"):
             return _ungrounded_extraction()
         if prompt_name == "revision_semantic_assessment":
             return _rejecting_semantic(user_content)
@@ -397,10 +400,18 @@ async def test_l_e31_failed_correction_does_not_emit_correction_applied():
     )
     assert outcome.used_fallback is True
     assert any(
-        w.code == WARNING_REVISION_CONSERVATIVE_FALLBACK for w in outcome.warnings
+        w.code in {WARNING_REVISION_CONSERVATIVE_FALLBACK, WARNING_REVISION_VALIDATION_FALLBACK} for w in outcome.warnings
     )
     assert not any(
         w.code == WARNING_REVISION_CORRECTION_APPLIED for w in outcome.warnings
     )
-    # Unresolved initial defects remain visible.
-    assert any(w.code == WARNING_REVISION_NEW_CLAIM for w in outcome.warnings)
+    # Unresolved initial defects remain visible (new-claim and/or incomplete extract).
+    assert any(
+        w.code
+        in {
+            WARNING_REVISION_NEW_CLAIM,
+            WARNING_REVISION_INCOMPLETE_EXTRACTION,
+            WARNING_REVISION_EMPTY_EXTRACTION,
+        }
+        for w in outcome.warnings
+    )
