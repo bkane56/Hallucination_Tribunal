@@ -171,6 +171,14 @@ Objections remain **allegations**, not proof.
 
 Require explicit unit tests for all verdict combinations and boundary conditions (including NEE share exactly 0.5, single contradicted among supported, all NEE, empty claims).
 
+**Phase F owner-approved resolutions of table gaps (implemented as `v2_distribution_aggregate_v1`):**
+- All Partially Supported produces Partially Supported.
+- No positively supported claim, no Contradicted, NEE share below 0.5 (Unsupported mixed with minority NEE) produces Unsupported.
+- Contradicted mixed with Unsupported and/or NEE, without Supported or Partially Supported claims: NEE when NEE share is at least 0.5, otherwise Contradicted.
+- Contradicted mixed with Supported or Partially Supported produces Partially Supported regardless of NEE share.
+- `unverified_share` (UI label "Insufficient Evidence Share") is the final gated NEE count divided by total adjudicated claims, rounded to four decimals; `null` for empty results. Threshold decisions use integer counts.
+- Every mechanically gated Contradicted verdict is reported as a material contradiction; no further materiality judgment is made.
+
 **Prominent material-contradiction reporting (required, separate from overall label):**
 - Additive fields: `material_contradiction_count`, `material_contradictions: [{claim_id, claim_text, explanation, supporting_sources}]`.
 - UI: high-visibility banner when count > 0, even if overall is Partially Supported.
@@ -626,16 +634,16 @@ never loop beyond MAX_REVISION_CORRECTION_PASSES
 **Risks / rollback:**
 - Overall verdict behavior change can alter eval pass rates. Snapshot baselines before/after; policy version switch for aggregation if needed.
 
-**V2.0 exit checklist:**
-- [ ] Independent Prosecutor + Judge retrieval default enabled only after B+C+D verification
-- [ ] Every claim evaluated; Judge queries independent of Prosecutor; overflow NEE policy covered
-- [ ] Citation/claim validation active; no silent ID remaps
-- [ ] Grounded revision + bounded correction + O4 conservative fallback
-- [ ] `reliability_scoring_version` + `overall_verdict_policy_version`, distribution, contradiction banner, disclaimer
-- [ ] Backward-compat tests green for payloads and API consumers
-- [ ] All phase tests executed; coverage of changed business logic reported (>=90%)
-- [ ] Manual synthetic walkthrough recorded
-- [ ] Release notes with limitations; **V2.0 separately releasable**
+**V2.0 exit checklist (status after Phase F implementation; see [phase-f-closure.md](phase-f-closure.md)):**
+- [ ] Independent Prosecutor + Judge retrieval default enabled only after B+C+D verification. **Open, owner decision.** The default remains `false`. The three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True` (owner-confirmed from structured execution logs).
+- [ ] Every claim evaluated; Judge queries independent of Prosecutor; overflow NEE policy covered. Implemented in Phases B-D and covered by the regression suite; owner acceptance pending.
+- [ ] Citation/claim validation active; no silent ID remaps. Implemented in Phases D-E and covered by the regression suite; owner acceptance pending.
+- [ ] Grounded revision + bounded correction + O4 conservative fallback. Implemented in Phase E; owner acceptance pending.
+- [x] `reliability_scoring_version` + `overall_verdict_policy_version`, distribution, contradiction banner, disclaimer (Phase F)
+- [x] Backward-compat tests green for payloads and API consumers (Phase F)
+- [x] All phase tests executed; coverage of changed business logic reported (>=90%) (Phase F; results in phase-f-closure.md)
+- [x] Synthetic walkthrough recorded in `phase-f-closure.md`. **Performed and approved December 13, 2026; defect D1 corrected, O1 documented as absent execution metadata.**
+- [ ] Release notes with limitations; **V2.0 separately releasable**. **Not written;** limitations are drafted in phase-f-closure.md.
 - [ ] Do **not** start V2.1 until owner signs V2.0 done
 
 ---

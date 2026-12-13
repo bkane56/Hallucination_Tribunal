@@ -16,6 +16,12 @@ from hallucination_tribunal.constants.tribunal import (
     REVISION_VALIDATION_FAILURE_NOTICE,
     DEFAULT_CANDIDATE_K_PER_BRANCH,
     DEFAULT_FINAL_K,
+    FINAL_RULING_STATUS_CLAIM_EXTRACTION_FAILED,
+    FINAL_RULING_STATUS_CONSERVATIVE_FALLBACK,
+    FINAL_RULING_STATUS_JUDGE_CITATION_FAILED,
+    FINAL_RULING_STATUS_REVISION_VALIDATION_FAILED,
+    FINAL_RULING_STATUS_VALIDATED,
+    FINAL_RULING_STATUS_VALIDATED_AFTER_CORRECTION,
     MAX_BATCH_RETRIEVAL_QUERIES,
     MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL,
     OVERALL_VERDICT_POLICY_VERSION,
@@ -67,8 +73,8 @@ from hallucination_tribunal.tribunal.query_builder import (
     build_prosecutor_query,
 )
 from hallucination_tribunal.tribunal.scoring import (
-    compute_overall_verdict,
     compute_reliability_score,
+    summarize_claim_support,
 )
 from hallucination_tribunal.tribunal.validation_logging import (
     WarningCollector,
@@ -191,6 +197,36 @@ def _observed_int(value: object, default: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
     return int(value)
+
+
+def _final_ruling_validation_status(
+    revision_map: dict,
+    *,
+    extraction_failed: bool,
+    citation_prevented_ruling: bool,
+    revision_failed_after_correction: bool,
+) -> str | None:
+    """Derive Final Ruling validation status from execution metadata only.
+
+    Returns ``None`` when metadata does not establish a status; a missing
+    warning list is never treated as proof of successful validation.
+    """
+    if extraction_failed:
+        return FINAL_RULING_STATUS_CLAIM_EXTRACTION_FAILED
+    if citation_prevented_ruling:
+        return FINAL_RULING_STATUS_JUDGE_CITATION_FAILED
+    if revision_failed_after_correction:
+        return FINAL_RULING_STATUS_REVISION_VALIDATION_FAILED
+    if revision_map.get("used_fallback") is True:
+        return FINAL_RULING_STATUS_CONSERVATIVE_FALLBACK
+    if (
+        revision_map.get("used_fallback") is False
+        and _observed_int(revision_map.get("generation_passes", 0)) >= 1
+    ):
+        if _observed_int(revision_map.get("correction_attempts", 0)) >= 1:
+            return FINAL_RULING_STATUS_VALIDATED_AFTER_CORRECTION
+        return FINAL_RULING_STATUS_VALIDATED
+    return None
 
 
 def _score_type_for_method(method: str) -> ScoreType:
@@ -817,8 +853,16 @@ class TribunalOrchestrator:
                 "conservative_fallback_applied": revision_fallback,
             },
         )
+        # All claim-support metrics derive from the same final gated verdicts.
         reliability = compute_reliability_score(verdicts)
-        overall = compute_overall_verdict(verdicts)
+        support = summarize_claim_support(claims, verdicts)
+        overall = support.overall_verdict
+        final_ruling_status = _final_ruling_validation_status(
+            revision_map,
+            extraction_failed=extraction_failed,
+            citation_prevented_ruling=citation_prevented_ruling,
+            revision_failed_after_correction=revision_failed_after_correction,
+        )
 
         # Persist document_ids with identity semantics: None / [] / nonempty.
         llm_model = (
@@ -861,6 +905,11 @@ class TribunalOrchestrator:
             effective_configuration=effective_configuration,
             reliability_scoring_version=RELIABILITY_SCORING_VERSION,
             overall_verdict_policy_version=OVERALL_VERDICT_POLICY_VERSION,
+            verdict_distribution=support.verdict_distribution,
+            unverified_share=support.unverified_share,
+            material_contradictions=support.material_contradictions,
+            material_contradiction_count=support.material_contradiction_count,
+            final_ruling_validation_status=final_ruling_status,
             revision_evidence_chunk_ids=revision_chunk_ids,
             stage_telemetry=stage_telemetry,
         )

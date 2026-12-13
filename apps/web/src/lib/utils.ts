@@ -1,5 +1,9 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import {
+  VALIDATION_STATUS_LABELS,
+  VALIDATION_STATUS_NOT_RECORDED,
+} from "@/lib/constants/claimSupport";
 import type { EvidenceCatalog, RetrievedSource, Verdict } from "@/lib/types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -139,4 +143,27 @@ export function formatReliability(score: number | string): string {
   if (score === "Not Applicable") return score;
   if (typeof score === "number") return `${Math.round(score * 100)}%`;
   return String(score);
+}
+
+/**
+ * A verdict distribution is recorded only when the API supplied counts.
+ * Historical results omit it or send an empty object; computed results always
+ * contain every verdict label (including zero counts).
+ */
+export function isDistributionRecorded(
+  distribution: Record<string, number> | null | undefined
+): distribution is Record<string, number> {
+  return !!distribution && Object.keys(distribution).length > 0;
+}
+
+/** Format a 0-1 share as a percentage with up to one decimal place. */
+export function formatShare(share: number): string {
+  const percent = Math.round(share * 1000) / 10;
+  return `${percent}%`;
+}
+
+/** Unknown or absent statuses are never inferred; they read as not recorded. */
+export function formatValidationStatus(status: string | null | undefined): string {
+  if (!status) return VALIDATION_STATUS_NOT_RECORDED;
+  return VALIDATION_STATUS_LABELS[status] ?? VALIDATION_STATUS_NOT_RECORDED;
 }

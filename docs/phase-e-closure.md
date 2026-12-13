@@ -19,6 +19,8 @@ Across those executions the application observed:
 - zero application-level retries
 - zero conservative fallbacks
 
+Owner-confirmed, from the structured execution logs: all three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True`. The setting was not recorded in this closure document when it was first written. The repository default `TRIBUNAL_INDEPENDENT_RETRIEVAL=false` is unchanged, and its release disposition remains an owner decision.
+
 These results record mechanical success of the accepted executions. They do not establish that every semantic limitation is resolved.
 
 ## Remaining limitations
@@ -43,4 +45,4 @@ These proposals are not part of Phase E and are not implemented by this checkpoi
 
 ## Next phase
 
-Phase F scoring transparency remains the next implementation phase.
+Phase F scoring transparency followed; see [phase-f-closure.md](phase-f-closure.md).

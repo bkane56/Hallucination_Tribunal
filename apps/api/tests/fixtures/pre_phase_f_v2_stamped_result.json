@@ -1,0 +1,70 @@
+{
+  "tribunal_result_id": "pre-phase-f-result-001",
+  "question": "Are external LLM APIs allowed?",
+  "final_answer": "Approval is required for external LLM APIs.",
+  "overall_verdict": "Not Enough Evidence",
+  "reliability_score": 0.5,
+  "retrieved_sources": [
+    {
+      "chunk_id": "chunk-pre-f-1",
+      "document_id": "doc-pre-f-1",
+      "filename": "ai_usage_policy.md",
+      "page_number": 1,
+      "section_title": null,
+      "text": "External LLM APIs require AI Governance Committee approval.",
+      "similarity_score": 0.9
+    }
+  ],
+  "witness_answer": {
+    "answer_text": "External LLM APIs require approval. Logs are retained for ten years.",
+    "citations": [],
+    "uncertainty_notes": null
+  },
+  "claims": [
+    {
+      "claim_id": "claim-pre-f-1",
+      "claim_text": "External LLM APIs require approval.",
+      "claim_type": "factual",
+      "cited_sources": [],
+      "extracted_from_sentence": "External LLM APIs require approval."
+    },
+    {
+      "claim_id": "claim-pre-f-2",
+      "claim_text": "Logs are retained for ten years.",
+      "claim_type": "factual",
+      "cited_sources": [],
+      "extracted_from_sentence": "Logs are retained for ten years."
+    }
+  ],
+  "prosecutor_objections": [],
+  "judge_verdicts": [
+    {
+      "claim_id": "claim-pre-f-1",
+      "verdict": "Supported",
+      "confidence": 0.9,
+      "explanation": "Supported by policy text.",
+      "supporting_sources": ["chunk-pre-f-1"],
+      "recommended_revision": null
+    },
+    {
+      "claim_id": "claim-pre-f-2",
+      "verdict": "Unsupported",
+      "confidence": 0.8,
+      "explanation": "No retention period in the corpus.",
+      "supporting_sources": ["chunk-pre-f-1"],
+      "recommended_revision": null,
+      "evidence_adequacy": "adequate_examined"
+    }
+  ],
+  "created_at": "2026-12-11T12:00:00",
+  "reliability_scoring_version": "legacy_v1_mean",
+  "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+  "effective_configuration": {
+    "method": "hybrid",
+    "final_k": 6,
+    "reranker": "none",
+    "reliability_scoring_version": "legacy_v1_mean",
+    "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+    "independent_retrieval": true
+  }
+}

@@ -123,6 +123,25 @@ RELIABILITY_SCORING_VERSION = "legacy_v1_mean"
 OVERALL_VERDICT_POLICY_VERSION = "v2_distribution_aggregate_v1"
 NEE_SHARE_OVERALL_THRESHOLD = 0.5
 
+# Final Ruling validation status, derived from execution metadata only (never from
+# ruling text). Absent (None) on historical results and when metadata is missing.
+FINAL_RULING_STATUS_VALIDATED = "validated"
+FINAL_RULING_STATUS_VALIDATED_AFTER_CORRECTION = "validated_after_correction"
+FINAL_RULING_STATUS_CONSERVATIVE_FALLBACK = "conservative_fallback"
+FINAL_RULING_STATUS_REVISION_VALIDATION_FAILED = "revision_validation_failed"
+FINAL_RULING_STATUS_JUDGE_CITATION_FAILED = "judge_citation_validation_failed"
+FINAL_RULING_STATUS_CLAIM_EXTRACTION_FAILED = "claim_extraction_failed"
+FINAL_RULING_STATUSES = frozenset(
+    {
+        FINAL_RULING_STATUS_VALIDATED,
+        FINAL_RULING_STATUS_VALIDATED_AFTER_CORRECTION,
+        FINAL_RULING_STATUS_CONSERVATIVE_FALLBACK,
+        FINAL_RULING_STATUS_REVISION_VALIDATION_FAILED,
+        FINAL_RULING_STATUS_JUDGE_CITATION_FAILED,
+        FINAL_RULING_STATUS_CLAIM_EXTRACTION_FAILED,
+    }
+)
+
 # Validation / overflow warning codes (shared vocabulary for later phases)
 WARNING_OVERFLOW_BATCH_INADEQUATE_EVIDENCE = "OVERFLOW_BATCH_INADEQUATE_EVIDENCE"
 WARNING_OVERFLOW_BATCH_SEMANTIC_ADEQUACY_UNVERIFIED = (

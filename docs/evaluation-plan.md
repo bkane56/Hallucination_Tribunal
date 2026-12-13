@@ -25,7 +25,13 @@
 
 Phase E implementation is complete. Independent review approved the Phase E work. The backend regression suite passed 482 tests. Three mechanically successful live acceptance executions recorded 24 logical LLM calls, zero corrections, zero application-level retries, and zero conservative fallbacks.
 
-Remaining limitations include temporal faithfulness, answer completeness, and semantic adjudication, including the closed-docket limitation that keeps omitted facts out of adjudication. Proposed future work includes supplemental docket expansion and separate completeness and relevance assessments. Phase F scoring transparency remains next.
+Remaining limitations include temporal faithfulness, answer completeness, and semantic adjudication, including the closed-docket limitation that keeps omitted facts out of adjudication. Proposed future work includes supplemental docket expansion and separate completeness and relevance assessments. Phase F scoring transparency is described below.
+
+## Claim Support Score and overall verdict (Phase F)
+
+The numeric `reliability_score` is displayed as the **Claim Support Score**. It is a legacy heuristic (`legacy_v1_mean`) over adjudicated claims and does not measure factual accuracy, answer completeness, or question relevance. The overall verdict is derived from the verdict distribution (`v2_distribution_aggregate_v1`), not from that score. Evaluation case pass logic uses per-claim Unsupported and Contradicted counts and is not affected by the overall verdict policy.
+
+Evaluation `aggregate_metrics.verdict_distribution` (pass and fail counts) is unrelated to the per-result `verdict_distribution` of claim verdict counts.
 
 ## Running
 

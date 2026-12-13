@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatReliability,
+  formatShare,
+  formatValidationStatus,
+  isDistributionRecorded,
   looksLikeChunkId,
   resolveSupportingEvidence,
   verdictColor,
@@ -153,5 +156,36 @@ describe("resolveSupportingEvidence", () => {
     expect(resolveSupportingEvidence([policyA], [], null).status).toBe(
       "unavailable"
     );
+  });
+});
+
+describe("isDistributionRecorded", () => {
+  it("is false for absent, null and empty distributions", () => {
+    expect(isDistributionRecorded(undefined)).toBe(false);
+    expect(isDistributionRecorded(null)).toBe(false);
+    expect(isDistributionRecorded({})).toBe(false);
+  });
+
+  it("is true for a computed all-zero distribution", () => {
+    expect(isDistributionRecorded({ Supported: 0, Contradicted: 0 })).toBe(true);
+  });
+});
+
+describe("formatShare", () => {
+  it("formats shares as percentages with at most one decimal", () => {
+    expect(formatShare(0)).toBe("0%");
+    expect(formatShare(0.5)).toBe("50%");
+    expect(formatShare(0.4286)).toBe("42.9%");
+    expect(formatShare(1)).toBe("100%");
+  });
+});
+
+describe("formatValidationStatus", () => {
+  it("maps recorded statuses and never infers one", () => {
+    expect(formatValidationStatus("validated")).toBe("Validated");
+    expect(formatValidationStatus(null)).toBe("Validation status not recorded");
+    expect(formatValidationStatus(undefined)).toBe("Validation status not recorded");
+    expect(formatValidationStatus("")).toBe("Validation status not recorded");
+    expect(formatValidationStatus("unknown")).toBe("Validation status not recorded");
   });
 });

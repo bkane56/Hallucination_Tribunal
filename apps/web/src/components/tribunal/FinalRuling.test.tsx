@@ -89,4 +89,53 @@ describe("FinalRuling", () => {
     expect(screen.queryByText("REVISION_NEW_CLAIM")).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
+
+  it.each([
+    ["validated", "Validated"],
+    ["validated_after_correction", "Validated after bounded correction"],
+    ["conservative_fallback", "Conservative fallback applied"],
+    ["revision_validation_failed", "Revision validation failed"],
+    ["judge_citation_validation_failed", "Judge citation validation failed"],
+    ["claim_extraction_failed", "Claim extraction failed"],
+  ])("shows recorded validation status %s", (status, label) => {
+    render(<FinalRuling finalAnswer="Answer." validationStatus={status} />);
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      `Final Ruling validation: ${label}.`
+    );
+    expect(screen.getByText(/Reported separately from claim/, { exact: false })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["null", null],
+    ["unrecognized", "something_new"],
+  ])("does not infer validation from missing warnings when status is %s", (_n, status) => {
+    render(<FinalRuling finalAnswer="Answer." validationWarnings={[]} validationStatus={status} />);
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validation status not recorded"
+    );
+    expect(screen.queryByText(/^Validated/)).not.toBeInTheDocument();
+  });
+
+  it("keeps specific failure notices alongside a failed status", () => {
+    render(
+      <FinalRuling
+        finalAnswer="The Tribunal could not validate the revised answer after correction."
+        validationStatus="revision_validation_failed"
+        validationWarnings={[
+          {
+            code: "REVISION_CONSERVATIVE_FALLBACK",
+            message: "Final Revision validation failed after bounded correction.",
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Revision validation failed"
+    );
+    expect(
+      screen.getByText("Final Revision validation failed after bounded correction.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Conservative fallback applied/);
+  });
 });

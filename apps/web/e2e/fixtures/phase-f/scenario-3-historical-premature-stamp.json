@@ -1,0 +1,92 @@
+{
+  "claims": [
+    {
+      "cited_sources": [],
+      "claim_id": "claim-pre-f-1",
+      "claim_text": "External LLM APIs require approval.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "External LLM APIs require approval."
+    },
+    {
+      "cited_sources": [],
+      "claim_id": "claim-pre-f-2",
+      "claim_text": "Logs are retained for ten years.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "Logs are retained for ten years."
+    }
+  ],
+  "created_at": "2026-12-11T12:00:00",
+  "effective_configuration": {
+    "candidate_k_per_branch": null,
+    "document_ids": null,
+    "embedding_model": null,
+    "embedding_provider": null,
+    "final_k": 6,
+    "independent_retrieval": true,
+    "llm_model": null,
+    "llm_provider": null,
+    "method": "hybrid",
+    "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+    "reliability_scoring_version": "legacy_v1_mean",
+    "reranker": "none",
+    "timestamp": null
+  },
+  "evidence_catalog": null,
+  "final_answer": "Approval is required for external LLM APIs.",
+  "final_ruling_validation_status": null,
+  "judge_verdict": [
+    {
+      "claim_id": "claim-pre-f-1",
+      "confidence": 0.9,
+      "evidence_adequacy": null,
+      "explanation": "Supported by policy text.",
+      "recommended_revision": null,
+      "supporting_sources": [
+        "chunk-pre-f-1"
+      ],
+      "verdict": "Supported"
+    },
+    {
+      "claim_id": "claim-pre-f-2",
+      "confidence": 0.8,
+      "evidence_adequacy": "adequate_examined",
+      "explanation": "No retention period in the corpus.",
+      "recommended_revision": null,
+      "supporting_sources": [
+        "chunk-pre-f-1"
+      ],
+      "verdict": "Unsupported"
+    }
+  ],
+  "material_contradiction_count": null,
+  "material_contradictions": [],
+  "overall_verdict": "Not Enough Evidence",
+  "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+  "prosecutor_objections": [],
+  "question": "Are external LLM APIs allowed?",
+  "reliability_score": 0.5,
+  "reliability_scoring_version": "legacy_v1_mean",
+  "retrieval_traces": [],
+  "retrieved_sources": [
+    {
+      "chunk_id": "chunk-pre-f-1",
+      "document_id": "doc-pre-f-1",
+      "filename": "ai_usage_policy.md",
+      "page_number": 1,
+      "section_title": null,
+      "similarity_score": 0.9,
+      "text": "External LLM APIs require AI Governance Committee approval."
+    }
+  ],
+  "revision_evidence_chunk_ids": [],
+  "stage_telemetry": [],
+  "tribunal_result_id": "pre-phase-f-result-001",
+  "unverified_share": null,
+  "validation_warnings": [],
+  "verdict_distribution": {},
+  "witness_answer": {
+    "answer_text": "External LLM APIs require approval. Logs are retained for ten years.",
+    "citations": [],
+    "uncertainty_notes": null
+  }
+}

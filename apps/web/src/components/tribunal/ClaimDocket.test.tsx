@@ -180,4 +180,60 @@ describe("ClaimDocket", () => {
     render(<ClaimDocket claims={[]} verdicts={[]} objections={[]} sources={[]} />);
     expect(screen.getByText(/No factual claims/)).toBeInTheDocument();
   });
+
+  it("emphasizes Contradicted rows with text and border cues, not color alone", () => {
+    render(
+      <ClaimDocket
+        claims={claims}
+        verdicts={[
+          {
+            claim_id: "c1",
+            verdict: "Contradicted" as const,
+            confidence: 0.8,
+            explanation: "Directly conflicts with policy.",
+            supporting_sources: ["chunk-1"],
+            recommended_revision: null,
+          },
+        ]}
+        objections={[]}
+        sources={sources}
+      />
+    );
+    const row = screen.getByText("Approval is required.").closest("tr");
+    expect(row).toHaveAttribute("data-contradicted", "true");
+    expect(screen.getByText("Contradicted:")).toBeInTheDocument();
+    expect(screen.getByText("Contradicted")).toBeInTheDocument();
+    expect(screen.getByText("Approval is required.").className).toContain("border-l-4");
+  });
+
+  it("separates the Contradicted prefix from the claim text with whitespace", () => {
+    render(
+      <ClaimDocket
+        claims={claims}
+        verdicts={[
+          {
+            claim_id: "c1",
+            verdict: "Contradicted" as const,
+            confidence: 0.8,
+            explanation: "Directly conflicts with policy.",
+            supporting_sources: ["chunk-1"],
+            recommended_revision: null,
+          },
+        ]}
+        objections={[]}
+        sources={sources}
+      />
+    );
+    const cell = screen.getByText("Approval is required.");
+    expect(cell.textContent).toBe("Contradicted: Approval is required.");
+  });
+
+  it("does not emphasize non-contradicted rows", () => {
+    render(
+      <ClaimDocket claims={claims} verdicts={verdicts} objections={[]} sources={sources} />
+    );
+    const row = screen.getByText("Approval is required.").closest("tr");
+    expect(row).not.toHaveAttribute("data-contradicted");
+    expect(screen.queryByText("Contradicted:")).not.toBeInTheDocument();
+  });
 });

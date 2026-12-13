@@ -135,12 +135,19 @@ cd apps/web && yarn test:coverage
 cd apps/web && yarn playwright install chromium && yarn test:e2e
 ```
 
+## Claim Support Score
+
+Each result shows a **Claim Support Score**, the legacy mean of per-claim verdict weights. It is a heuristic based on adjudicated claims and does not measure factual accuracy, answer completeness, or question relevance. The overall verdict is derived from the distribution of claim verdicts, and the UI shows every verdict count, the Insufficient Evidence Share (Not Enough Evidence claims over all adjudicated claims), and a prominent alert for any Contradicted claim. Final Ruling validation status is reported separately from these claim-support metrics. See [docs/architecture.md](docs/architecture.md).
+
 ## Known Limitations
 
 - Verdict quality depends on LLM adherence to structured prompts
 - Complex PDF layouts may lose structure
 - Reranking not included in MVP
 - Evaluation metrics are heuristic
+- The Claim Support Score and overall verdict reflect only the extracted claim docket; answer completeness and question relevance are not assessed, and omitted material facts cannot enter adjudication
+- Semantic adjudication is probabilistic and uncalibrated
+- Results saved before Phase F do not record the verdict distribution or contradiction metadata; the UI reports these as not recorded
 - OpenAI usage sends document chunks and tribunal prompts to OpenAI's API
 
 ## License

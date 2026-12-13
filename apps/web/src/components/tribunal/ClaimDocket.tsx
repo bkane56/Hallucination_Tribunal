@@ -102,16 +102,37 @@ export function ClaimDocket({
             {sorted.map(({ claim, verdict, objection, resolution }) => (
               <Fragment key={claim.claim_id}>
                 <tr
-                  className="border-b border-paper-line/60 cursor-pointer hover:bg-parchment/50"
+                  className={cn(
+                    "border-b border-paper-line/60 cursor-pointer hover:bg-parchment/50",
+                    verdict?.verdict === "Contradicted" && "bg-dark-red/5"
+                  )}
+                  data-contradicted={verdict?.verdict === "Contradicted" ? "true" : undefined}
                   onClick={() =>
                     setExpanded(expanded === claim.claim_id ? null : claim.claim_id)
                   }
                 >
-                  <td className="px-2 py-2 max-w-xs">{claim.claim_text}</td>
+                  <td
+                    className={cn(
+                      "px-2 py-2 max-w-xs",
+                      // Border weight is a non-color cue in addition to the badge text.
+                      verdict?.verdict === "Contradicted" &&
+                        "border-l-4 border-dark-red font-semibold"
+                    )}
+                  >
+                    {verdict?.verdict === "Contradicted" && (
+                      <>
+                        <span className="text-xs font-bold uppercase text-dark-red">
+                          Contradicted:
+                        </span>{" "}
+                      </>
+                    )}
+                    {claim.claim_text}
+                  </td>
                   <td className="px-2 py-2">
                     <span
                       className={cn(
                         "inline-block rounded border px-2 py-0.5 text-xs font-medium",
+                        verdict?.verdict === "Contradicted" && "font-bold",
                         verdictColor((verdict?.verdict ?? "Not Enough Evidence") as Verdict)
                       )}
                     >

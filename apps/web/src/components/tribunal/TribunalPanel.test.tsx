@@ -291,4 +291,135 @@ describe("TribunalPanel", () => {
     expect(revisionNotices).not.toHaveTextContent("UNKNOWN_CHUNK_ID");
     expect(screen.getAllByText("REVISION_CORRECTION_APPLIED")).toHaveLength(1);
   });
+
+  async function runTribunalWith(result: Record<string, unknown>) {
+    vi.mocked(api.askTribunal).mockResolvedValue(result as never);
+    render(<TribunalPanel />);
+    await userEvent.type(screen.getByLabelText("Question for the tribunal"), "scoring?");
+    await userEvent.click(screen.getByRole("button", { name: "Run Tribunal" }));
+    await screen.findByText("Final Ruling");
+  }
+
+  const computedDistribution = {
+    Supported: 1,
+    "Partially Supported": 0,
+    Unsupported: 0,
+    Contradicted: 1,
+    "Not Enough Evidence": 2,
+  };
+
+  it("shows Claim Support Score, disclosure, distribution and share for new results", async () => {
+    await runTribunalWith({
+      ...baseResult,
+      overall_verdict: "Partially Supported",
+      reliability_score: 0.45,
+      verdict_distribution: computedDistribution,
+      unverified_share: 0.5,
+      material_contradiction_count: 0,
+      material_contradictions: [],
+      overall_verdict_policy_version: "v2_distribution_aggregate_v1",
+      reliability_scoring_version: "legacy_v1_mean",
+      final_ruling_validation_status: "validated",
+    });
+    expect(screen.getByText("Claim Support Score")).toBeInTheDocument();
+    expect(screen.queryByText("Reliability Score")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Heuristic based on adjudicated claims. Does not measure factual accuracy, answer completeness, or question relevance."
+      )
+    ).toBeInTheDocument();
+    const breakdown = screen.getByLabelText("Claim support breakdown");
+    expect(breakdown).toHaveTextContent("Insufficient Evidence Share: 50%");
+    expect(breakdown).toHaveTextContent("Overall verdict policy: v2_distribution_aggregate_v1");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validated"
+    );
+  });
+
+  it("shows a contradiction banner even when the overall verdict is Partially Supported", async () => {
+    await runTribunalWith({
+      ...baseResult,
+      overall_verdict: "Partially Supported",
+      reliability_score: 0.5,
+      verdict_distribution: { ...computedDistribution, "Not Enough Evidence": 0 },
+      unverified_share: 0,
+      material_contradiction_count: 1,
+      material_contradictions: [
+        {
+          claim_id: "claim-1",
+          claim_text: "Approval is not required.",
+          explanation: "Policy requires approval.",
+          supporting_sources: ["c1"],
+        },
+      ],
+      overall_verdict_policy_version: "v2_distribution_aggregate_v1",
+    });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Approval is not required.");
+    expect(alert).toHaveTextContent("Evidence: policy.md");
+    expect(screen.getAllByText("Partially Supported").length).toBeGreaterThan(0);
+  });
+
+  it("renders historical responses without additive fields as not recorded", async () => {
+    await runTribunalWith({ ...baseResult });
+    expect(screen.getByText("Claim Support Score")).toBeInTheDocument();
+    expect(screen.getByText("90%")).toBeInTheDocument();
+    const breakdown = screen.getByLabelText("Claim support breakdown");
+    expect(breakdown).toHaveTextContent(
+      "Verdict distribution not recorded for this historical result."
+    );
+    expect(breakdown).toHaveTextContent("Insufficient Evidence Share: Not recorded");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validation status not recorded"
+    );
+  });
+
+  it("does not treat a premature policy stamp or null count as computed metadata", async () => {
+    await runTribunalWith({
+      ...baseResult,
+      overall_verdict_policy_version: "v2_distribution_aggregate_v1",
+      verdict_distribution: {},
+      material_contradiction_count: null,
+      unverified_share: null,
+    });
+    const breakdown = screen.getByLabelText("Claim support breakdown");
+    expect(breakdown).not.toHaveTextContent("v2_distribution_aggregate_v1");
+    expect(breakdown).toHaveTextContent("not recorded");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("presents a failed Final Revision separately from claim support", async () => {
+    await runTribunalWith({
+      ...baseResult,
+      final_answer: "The Tribunal could not validate the revised answer after correction.",
+      verdict_distribution: { ...computedDistribution, Contradicted: 0, "Not Enough Evidence": 0, Unsupported: 0 },
+      unverified_share: 0,
+      material_contradiction_count: 0,
+      overall_verdict_policy_version: "v2_distribution_aggregate_v1",
+      final_ruling_validation_status: "revision_validation_failed",
+      validation_warnings: [
+        {
+          code: "REVISION_CONSERVATIVE_FALLBACK",
+          message: "Final Revision validation failed after bounded correction.",
+        },
+      ],
+    });
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Revision validation failed"
+    );
+    expect(
+      screen.getByText("Final Revision validation failed after bounded correction.")
+    ).toBeInTheDocument();
+    // Claim-support metrics are unaffected by Final Revision status.
+    expect(screen.getByLabelText("Claim support breakdown")).toHaveTextContent(
+      "Insufficient Evidence Share: 0%"
+    );
+  });
+
+  it("does not display completeness or relevance assessments", async () => {
+    await runTribunalWith({ ...baseResult });
+    expect(screen.queryByText(/relevance score|completeness score/i)).not.toBeInTheDocument();
+  });
 });

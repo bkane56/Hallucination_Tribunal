@@ -180,8 +180,15 @@ export interface TribunalResult {
   validation_warnings?: ValidationWarning[];
   effective_configuration?: EffectiveRunConfiguration | null;
   material_contradictions?: MaterialContradiction[];
-  material_contradiction_count?: number;
+  // null/absent = not recorded (historical result); 0 = computed zero.
+  material_contradiction_count?: number | null;
+  // {} or absent = not recorded; computed results contain all five labels.
   verdict_distribution?: Record<string, number>;
+  // Final gated Not Enough Evidence count / adjudicated claims; null when not
+  // recorded or when there are no adjudicated claims.
+  unverified_share?: number | null;
+  // Execution-recorded Final Ruling validation status; null/absent = not recorded.
+  final_ruling_validation_status?: string | null;
 }
 
 export interface EvaluationCaseResult {

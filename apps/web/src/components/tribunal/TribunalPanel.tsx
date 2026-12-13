@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
 import type { Document, TribunalResult } from "@/lib/types";
-import { formatReliability, verdictColor } from "@/lib/utils";
+import { verdictColor } from "@/lib/utils";
 import { ClaimDocket } from "./ClaimDocket";
+import { ClaimSupportBreakdown, ClaimSupportScoreCard } from "./ClaimSupportSummary";
+import { ContradictionBanner } from "./ContradictionBanner";
 import { FinalRuling } from "./FinalRuling";
 import { ValidationWarnings } from "./ValidationWarnings";
 
@@ -212,17 +214,25 @@ export function TribunalPanel() {
                 {result.overall_verdict}
               </p>
             </div>
-            <div className="rounded-lg border border-paper-line bg-ivory p-4">
-              <p className="text-sm text-slate-gray">Reliability Score</p>
-              <p className="mt-1 text-2xl font-semibold text-charcoal">
-                {formatReliability(result.reliability_score)}
-              </p>
-            </div>
+            <ClaimSupportScoreCard score={result.reliability_score} />
             <div className="rounded-lg border border-paper-line bg-ivory p-4">
               <p className="text-sm text-slate-gray">Claims Reviewed</p>
               <p className="mt-1 text-2xl font-semibold">{result.claims.length}</p>
             </div>
           </div>
+
+          <ContradictionBanner
+            count={result.material_contradiction_count}
+            contradictions={result.material_contradictions}
+            sources={result.retrieved_sources}
+            evidenceCatalog={result.evidence_catalog}
+          />
+
+          <ClaimSupportBreakdown
+            verdictDistribution={result.verdict_distribution}
+            unverifiedShare={result.unverified_share}
+            overallVerdictPolicyVersion={result.overall_verdict_policy_version}
+          />
 
           {result.effective_configuration && (
             <p className="text-xs text-slate-gray" role="status">
@@ -316,6 +326,7 @@ export function TribunalPanel() {
           <FinalRuling
             finalAnswer={result.final_answer}
             validationWarnings={result.validation_warnings}
+            validationStatus={result.final_ruling_validation_status}
           />
         </>
       )}

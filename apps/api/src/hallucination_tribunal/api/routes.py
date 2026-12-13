@@ -55,6 +55,8 @@ def _tribunal_ask_response(result: TribunalResult) -> TribunalAskResponse:
         material_contradictions=result.material_contradictions,
         material_contradiction_count=result.material_contradiction_count,
         verdict_distribution=result.verdict_distribution,
+        unverified_share=result.unverified_share,
+        final_ruling_validation_status=result.final_ruling_validation_status,
         revision_evidence_chunk_ids=result.revision_evidence_chunk_ids,
         stage_telemetry=result.stage_telemetry,
     )

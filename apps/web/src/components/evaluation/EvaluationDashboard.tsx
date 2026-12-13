@@ -129,7 +129,7 @@ export function EvaluationDashboard() {
                   <tr className="border-b border-paper-line text-slate-gray">
                     <th className="px-2 py-2">Question</th>
                     <th className="px-2 py-2">Retrieval Hit</th>
-                    <th className="px-2 py-2">Reliability</th>
+                    <th className="px-2 py-2">Claim Support Score</th>
                     <th className="px-2 py-2">Unsupported</th>
                     <th className="px-2 py-2">Passed</th>
                   </tr>

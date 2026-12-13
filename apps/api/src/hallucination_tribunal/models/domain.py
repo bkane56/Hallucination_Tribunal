@@ -237,7 +237,14 @@ class TribunalResult(BaseModel):
     validation_warnings: list[ValidationWarning] = Field(default_factory=list)
     effective_configuration: EffectiveRunConfiguration | None = None
     material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
-    material_contradiction_count: int = 0
+    # None = not recorded (historical result); 0 = computed zero.
+    material_contradiction_count: int | None = None
+    # {} = not recorded (historical result); computed results hold all five labels.
     verdict_distribution: dict[str, int] = Field(default_factory=dict)
+    # Final gated Not Enough Evidence count / adjudicated claims; None when not
+    # recorded or when there are no adjudicated claims.
+    unverified_share: float | None = None
+    # Execution-recorded Final Ruling validation status; None = not recorded.
+    final_ruling_validation_status: str | None = None
     revision_evidence_chunk_ids: list[str] = Field(default_factory=list)
     stage_telemetry: list[StageTelemetryRecord] = Field(default_factory=list)

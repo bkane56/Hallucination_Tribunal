@@ -43,8 +43,11 @@ def test_legacy_v1_payload_loads_as_tribunal_result():
     assert result.validation_warnings == []
     assert result.effective_configuration is None
     assert result.material_contradictions == []
-    assert result.material_contradiction_count == 0
+    # Not recorded (historical), distinct from a computed zero count.
+    assert result.material_contradiction_count is None
     assert result.verdict_distribution == {}
+    assert result.unverified_share is None
+    assert result.final_ruling_validation_status is None
 
 
 def test_legacy_v1_payload_maps_to_ask_response():
@@ -65,7 +68,8 @@ def test_legacy_v1_payload_maps_to_ask_response():
 
 def test_ask_response_accepts_v1_shaped_dict_without_v2_keys():
     response = TribunalAskResponse.model_validate(_V1_BASE_PAYLOAD)
-    assert response.material_contradiction_count == 0
+    assert response.material_contradiction_count is None
+    assert response.unverified_share is None
     assert response.reliability_scoring_version is None
 
 
@@ -78,6 +82,8 @@ def test_ask_response_accepts_v1_shaped_dict_without_v2_keys():
         ("material_contradictions", "bad"),
         ("material_contradiction_count", "three"),
         ("verdict_distribution", ["Supported"]),
+        ("unverified_share", [0.5]),
+        ("final_ruling_validation_status", ["validated"]),
         ("effective_configuration", 42),
         ("reliability_scoring_version", ["legacy_v1_mean"]),
     ],

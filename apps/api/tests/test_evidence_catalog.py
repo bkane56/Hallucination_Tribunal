@@ -270,8 +270,11 @@ def test_tribunal_ask_response_defaults_for_missing_v2_fields():
     assert response.retrieval_traces == []
     assert response.evidence_catalog is None
     assert response.validation_warnings == []
-    assert response.material_contradiction_count == 0
+    # Missing metadata is not recorded (None / {}), distinct from a computed zero.
+    assert response.material_contradiction_count is None
     assert response.verdict_distribution == {}
+    assert response.unverified_share is None
+    assert response.final_ruling_validation_status is None
 
 
 def test_add_sources_assigns_ranks_and_origins_for():

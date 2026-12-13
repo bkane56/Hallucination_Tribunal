@@ -44,6 +44,19 @@ Browser
 
 Phase E implementation is complete. The backend regression suite passed 482 tests, and independent review approved the validation and execution-isolation work. Three mechanically successful live acceptance executions recorded 24 logical LLM calls, zero corrections, zero application-level retries, and zero conservative fallbacks.
 
-Remaining limitations include temporal faithfulness, answer completeness, and semantic adjudication. The claim docket stays closed after Witness extraction, so omitted material facts cannot enter adjudication as new claims. Proposed future work includes supplemental docket expansion and separate completeness and relevance assessments. Phase F scoring transparency remains next.
+Remaining limitations include temporal faithfulness, answer completeness, and semantic adjudication. The claim docket stays closed after Witness extraction, so omitted material facts cannot enter adjudication as new claims. Proposed future work includes supplemental docket expansion and separate completeness and relevance assessments. Phase F scoring transparency is described below.
 
 See [`docs/phase-e-closure.md`](phase-e-closure.md).
+
+## Phase F claim-support scoring
+
+All claim-support metrics derive from one collection: the final, mechanically gated Judge verdicts.
+
+- **Claim Support Score** is the API field `reliability_score`, the legacy mean of per-verdict weights (`reliability_scoring_version=legacy_v1_mean`). It is a heuristic over adjudicated claims. It does not measure factual accuracy, answer completeness, or question relevance, and it is not a probability.
+- **Overall verdict** comes from the verdict distribution, never from the numeric score (`overall_verdict_policy_version=v2_distribution_aggregate_v1`). The rules are implemented in `tribunal/scoring.py` (`aggregate_overall_verdict`) and documented in [V2_IMPLEMENTATION_PLAN.md](V2_IMPLEMENTATION_PLAN.md) section D3.
+- **`verdict_distribution`** always contains all five labels for newly computed results. An empty dictionary means the distribution was not recorded (historical result).
+- **`unverified_share`** (UI label "Insufficient Evidence Share") is the final gated Not Enough Evidence count over all adjudicated claims, four decimals, `null` when there are no claims or the value was not recorded.
+- **`material_contradictions` / `material_contradiction_count`** list every gated Contradicted verdict. No additional model call or materiality judgment is made. `null` count means not recorded; `0` means computed zero.
+- **`final_ruling_validation_status`** is derived from execution metadata only and is separate from claim-support metrics. `null` means not recorded, and the UI shows "Validation status not recorded" rather than inferring success from missing warnings.
+
+Historical results are never recomputed. Results saved on the feature branch before Phase F carry `overall_verdict_policy_version=v2_distribution_aggregate_v1` although their overall verdict came from score thresholds. The recorded distribution, not the version string, identifies Phase F results. See [phase-f-closure.md](phase-f-closure.md).
