@@ -42,7 +42,9 @@ jobs:
         run: uv run pytest --cov=hallucination_tribunal --cov-report=term-missing
 
   web:
-    runs-on: ubuntu-latest
+    # Pinned: the locked Playwright (1.60.0) cannot install Chromium on Ubuntu 26.04,
+    # which is now the ubuntu-latest image. Revisit when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
       run:

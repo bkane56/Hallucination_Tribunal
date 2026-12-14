@@ -135,7 +135,21 @@ Frontend (`apps/web`):
 
 ### GitHub Actions status
 
-**Pending.** At the time of writing the workflow had not been executed on GitHub Actions. It was parsed as YAML and each command was run locally, but local runs do not prove that the workflow behaves on GitHub runners (cache keys, `--with-deps` browser installation, Linux filesystem behavior). `actionlint` was not available. The workflow is validated only after a real run. A green run alone will not exercise the failure-only Playwright report upload (`if: failure()`); that path is verified only if a run fails, or by a deliberate failure in a separate, authorized run.
+**Subsequent CI verification pending.** Before the first run, the workflow was parsed as YAML and each command was run locally; `actionlint` was not available.
+
+**First run (RH2 commit `64db5a8`, [run 49355871062](https://github.com/bkane56/Hallucination_Tribunal/actions/runs/49355871062)): failed.**
+
+- API job: passed (locked sync, Ruff, pytest with coverage, tiktoken cache).
+- Web job: install, lint, type check, unit coverage and build passed. **Install Playwright browser failed**, so the end-to-end tests were skipped.
+- Cause: the `ubuntu-latest` image had migrated to Ubuntu 26.04 ([GitHub changelog](https://blog.github.com/changelog/2026-09-17-ubuntu-26-generally-available-and-latest-migration/)). The locked Playwright 1.60.0 reported "Playwright does not support chromium on ubuntu26.04-x64". This is a runner and tool incompatibility, not an application defect.
+- The `if: failure()` upload step ran and reported success, but no artifact existed to upload (the run has zero artifacts), so the upload path has **not** been validated.
+- No deployment was triggered. A warning reported that Node.js 20 actions (`checkout@v4`, `setup-node@v4`, `upload-artifact@v4`) are being forced onto Node 24.
+
+**Correction (RH2-CI-01).** Only the web job is pinned to `runs-on: ubuntu-24.04`, with an explanatory comment in `ci.yml`. The API job remains on `ubuntu-latest`. Playwright, `package.json`, `yarn.lock`, coverage thresholds, quality gates and permissions are unchanged. The result of a run with the pin is pending and is recorded only after it executes.
+
+**Deferred (not decided here):** evaluating a Playwright upgrade that supports Ubuntu 26.04, standardizing both jobs on one runner image, and the Node-related action deprecation warnings.
+
+A green run alone will not exercise the failure-only Playwright report upload (`if: failure()`); it is validated only when an artifact is actually uploaded, for example by a real failure that produces a report, or by a deliberate failure in a separate, authorized run.
 
 **Workflow permissions (review finding, not adopted).** The independent review recommended adding `actions: write` for artifact upload and cache operations. It is not implemented; `permissions: contents: read` is retained. Evidence from the pinned major versions and upstream sources:
 
@@ -146,7 +160,8 @@ Frontend (`apps/web`):
 
 ### Remaining release-hardening items
 
-- Confirm the first GitHub Actions run of the RH2 workflow (pending). A green run does not establish that the failure-only artifact upload path has executed.
+- Confirm a successful GitHub Actions run after the web runner pin (pending; the first run failed at Playwright installation). A green run does not establish that the failure-only artifact upload path has executed.
+- Deferred: Playwright upgrade evaluation, runner standardization, and the Node-related action deprecation warnings.
 - Operators with an existing diagnostics directory must `chmod 700` it before diagnostics will write again.
 - Repository-wide formatting after V2.0.
 - Owner decision on the independent-retrieval default (currently `false`).
