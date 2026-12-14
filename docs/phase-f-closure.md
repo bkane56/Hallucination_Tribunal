@@ -105,30 +105,30 @@ All three findings are nonblocking and are scheduled for V2.0 release hardening.
 
 **F-NB01: Exhaustive aggregation test strength.** The exhaustive count-combination tests (`tests/test_scoring_v2_aggregation.py`) check invariants rather than independently specified expected labels for every count vector. For example, an all-Supported distribution misclassified as Partially Supported could satisfy the existing exhaustive invariants, although the explicit decision-table tests cover that case. Disposition: nonblocking. Strengthen the exhaustive aggregation assertions during V2.0 release hardening.
 
-Disposition update (RH1, see [release-hardening.md](release-hardening.md)): implemented in the RH1 working tree, not yet committed. Independently specified label regions are checked for every count vector with total up to 8, and label-substitution mutants are shown to be detected. No production aggregation code changed.
+Disposition update (RH1, see [release-hardening.md](release-hardening.md)): resolved in RH1, accepted, committed and pushed at `e42e15e`. Independently specified label regions are checked for every count vector with total up to 8, and label-substitution mutants are shown to be detected. No production aggregation code changed.
 
 **F-NB02: Exact threshold regression.** The existing boundary test of 4999 Not Enough Evidence verdicts out of 10000 does not distinguish exact arithmetic from four-decimal rounding. Add 5000 NEE verdicts out of 10001 as a regression case: the actual share is below 0.5 but rounds to 0.5000 at four decimal places. The implementation correctly uses `Fraction` and integer counts, so this is a test improvement only. Disposition: nonblocking. Add the test during V2.0 release hardening.
 
-Disposition update (RH1): implemented in the RH1 working tree, not yet committed. The three specified distributions and the equivalent R3 residual distributions are covered, each with a rounded share of 0.5000. No production code changed.
+Disposition update (RH1): resolved in RH1, accepted, committed and pushed at `e42e15e`. The three specified distributions and the equivalent R3 residual distributions are covered, each with a rounded share of 0.5000. No production code changed.
 
 **F-NB03: Redundant fallback presentation.** The older Final Ruling banner still keys off `REVISION_CONSERVATIVE_FALLBACK`. A specific citation or revision validation failure can therefore display both its specific validation status and the generic conservative fallback banner. The live acceptance tests also demonstrated redundant conservative fallback wording. Disposition: nonblocking presentation cleanup during V2.0 release hardening. Specific failure explanations must be preserved.
 
-Disposition update (RH1): implemented in the RH1 working tree, not yet committed. `FinalRuling.tsx` now uses the structured `final_ruling_validation_status` when recorded and no longer repeats the fallback wording; the legacy warning-driven banner is kept only when no structured status is recorded. Backend status derivation is unchanged.
+Disposition update (RH1): resolved in RH1, accepted, committed and pushed at `e42e15e`. `FinalRuling.tsx` now uses the structured `final_ruling_validation_status` when recorded and no longer repeats the fallback wording; the legacy warning-driven banner is kept only when no structured status is recorded. Backend status derivation is unchanged.
 
 ### Other known release-hardening items
 
 These are implementation-session observations. They are not independent review findings and are tracked separately from F-NB01 to F-NB03. None is blocking.
 
-- Frontend coverage, production build, and Playwright are not CI gates, and CI configuration was intentionally not changed.
-- `yarn tsc --noEmit` reported one pre-existing error in `src/lib/api/client.test.ts`, and repo-wide ruff reported five pre-existing unused-import findings in files outside Phase F. Both are corrected in the RH1 working tree (RH1-04, RH1-05), not yet committed.
-- The SQLite `overall_verdict` column is written with `str(result.overall_verdict)`, a pre-existing behavior that was not changed.
+- Frontend coverage, production build, and Playwright were not CI gates when Phase F closed. RH2 (RH2-04) adds them to the workflow; the workflow has not yet been executed on GitHub Actions. See [release-hardening.md](release-hardening.md).
+- `yarn tsc --noEmit` reported one pre-existing error in `src/lib/api/client.test.ts`, and repo-wide ruff reported five pre-existing unused-import findings in files outside Phase F. Both were corrected in RH1 (RH1-04, RH1-05), accepted, committed and pushed at `e42e15e`.
+- The SQLite `overall_verdict` column was written with `str(result.overall_verdict)` (the text `Verdict.SUPPORTED`). RH2-03 writes the canonical label for new rows; historical rows are not migrated.
 - App version metadata remains `0.1.0`.
 
 ## Verification limitations
 
 - No paid live-model evaluation was run. Semantic adjudication quality, and the effect of the new overall policy on real model output, are not measured here.
 - The synthetic walkthrough used mocked API responses with backend-generated payloads. It does not exercise live model output; the four owner-executed live acceptance tests cover that.
-- CI configuration was not changed. CI runs the backend suite with the 80% repository gate and the frontend lint and unit tests only; frontend coverage, build, and Playwright are not CI gates.
+- At Phase F closure CI ran the backend suite with the 80% repository gate and the frontend lint and unit tests only. RH2 expands the gates; see [release-hardening.md](release-hardening.md).
 - Final Ruling status cannot distinguish every historical case. Results without revision telemetry are shown as "Validation status not recorded".
 
 ## Known limitations for release notes (draft)
@@ -144,7 +144,7 @@ These are implementation-session observations. They are not independent review f
 V2.0 release authorization is pending. Open items:
 
 - Owner decision on the independent-retrieval default (currently `false`; E.4.5.1 live runs used `true`).
-- Release hardening tracked in [release-hardening.md](release-hardening.md). RH1 implements F-NB01, F-NB02, F-NB03, RH1-04, and RH1-05 in the working tree. Those changes still need owner review and a commit. The remaining hardening items are listed in that document.
+- Release hardening tracked in [release-hardening.md](release-hardening.md). RH1 resolved F-NB01, F-NB02, F-NB03, RH1-04, and RH1-05 (accepted, committed and pushed at `e42e15e`). RH2 (security and infrastructure) status and the remaining hardening items are listed in that document.
 - Release notes with limitations (draft above).
 - Owner acceptance of the earlier-phase exit-checklist items (every claim evaluated, citation validation, grounded revision with bounded correction).
 - Owner sign-off on V2.0, version metadata (`__version__` is still `0.1.0`), tagging, merge, and deployment. None were performed or authorized.

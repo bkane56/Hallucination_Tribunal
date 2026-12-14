@@ -38,7 +38,7 @@ Browser
 - **Judge** enforces claim-ID membership (no silent remap), citation authorization, and mechanical verdict gates on both independent-retrieval and shared-retrieval paths.
 - **Revision evidence budgets** use settings aligned with ingestion `chunk_size`, counting the exact serialized evidence representation. Truncated evidence cannot establish `supported_by_evidence`.
 - **Revised claim extraction** uses a dedicated answer-only prompt (`revision_claim_extraction`), not the Witness extractor with evidence bodies.
-- **Development diagnostics** (`TRIBUNAL_DEV_DIAGNOSTICS`) cannot activate in production/staging or on Vercel by setting the flag alone.
+- **Development diagnostics** (`TRIBUNAL_DEV_DIAGNOSTICS`) are fail closed: the flag, an explicit `APP_ENV` in the allowlist (`development`, `local`), and the absence of every deployment indicator variable are all required. Artifacts are written exclusively, owner-only, into an owner-only directory, and raw file diagnostics are disabled on platforms without the required POSIX primitives. See [release-hardening.md](release-hardening.md) (RH2).
 
 ## Phase E closure
 

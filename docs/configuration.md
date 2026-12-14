@@ -6,7 +6,7 @@ Environment variables for the Hallucination Tribunal monorepo. Copy [`.env.examp
 
 | Variable | Default | Local | Render | Description |
 |---|---|---|---|---|
-| `APP_ENV` | `development` | yes | yes | `development` or `production` |
+| `APP_ENV` | `development` | yes | yes | `development` or `production`. Raw diagnostics additionally require it to be set explicitly to `development` or `local` |
 | `FRONTEND_URL` | `http://localhost:3000` | yes | yes | Primary UI origin for CORS |
 | `CORS_ALLOWED_ORIGINS` | (empty) | optional | yes | Comma-separated extra allowed origins |
 | `API_ROOT_PATH` | (empty) | optional | no | ASGI root path (legacy Vercel mount) |
@@ -34,8 +34,8 @@ Environment variables for the Hallucination Tribunal monorepo. Copy [`.env.examp
 | `TRIBUNAL_INDEPENDENT_RETRIEVAL` | `false` | yes | yes | Independent Prosecutor/Judge retrieval (default remains false) |
 | `REVISION_MAX_CHUNK_CHARS` | (chunk_size) | optional | optional | Per-chunk revision evidence budget; must be >= `CHUNK_SIZE` |
 | `REVISION_MAX_TOTAL_CHARS` | `12000` | optional | optional | Total revision evidence budget |
-| `TRIBUNAL_DEV_DIAGNOSTICS` | `false` | optional | no | Local diagnostics only; blocked when `APP_ENV` is production/staging or on Vercel |
-| `DIAGNOSTICS_DIRECTORY` | `./data/diagnostics` | optional | no | Local diagnostic artifact directory |
+| `TRIBUNAL_DEV_DIAGNOSTICS` | `false` | optional | no | Local diagnostics only. Requires an explicit `APP_ENV` of `development` or `local` and no deployment indicator variable (such as `VERCEL`, `RENDER`, `DYNO`) in the process environment. Defense in depth, not proof of a local machine |
+| `DIAGNOSTICS_DIRECTORY` | `./data/diagnostics` | optional | no | Local diagnostic artifact directory. Created `0700`; an existing directory must have no group or other permissions (`chmod 700`) or writes are refused. Never changed or cleaned automatically |
 | `EMBEDDING_BATCH_SIZE` | `16` | yes | optional | Embedding batch size |
 | `OLLAMA_EMBEDDING_TIMEOUT` | `90` | optional | optional | Ollama embed timeout (seconds) |
 | `OLLAMA_LLM_TIMEOUT` | `180` | optional | optional | Ollama LLM timeout (seconds) |

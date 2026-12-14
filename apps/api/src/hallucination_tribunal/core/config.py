@@ -80,8 +80,10 @@ class Settings(BaseSettings):
     # V2: independent Prosecutor/Judge retrieval. Default false until Phases B+C+D pass.
     tribunal_independent_retrieval: bool = DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL
 
-    # E.4: local development diagnostics only. Flag alone cannot enable on
-    # production/staging APP_ENV or Vercel/serverless (see diagnostics_enabled).
+    # Local development diagnostics only. The flag alone cannot enable them: the
+    # fail-closed policy in tribunal.diagnostics.authorize_diagnostics also requires an
+    # explicitly provided APP_ENV of development or local and no deployment indicator
+    # variable in the process environment.
     tribunal_dev_diagnostics: bool = False
 
     # E.4.4: revision evidence budgets (aligned with ingestion chunk_size).

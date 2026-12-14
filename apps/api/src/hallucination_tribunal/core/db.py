@@ -14,6 +14,7 @@ from hallucination_tribunal.models.domain import (
     Document,
     DocumentStatus,
     TribunalResult,
+    verdict_label,
 )
 
 SCHEMA = """
@@ -288,7 +289,7 @@ class Database:
                     result.tribunal_result_id,
                     result.question,
                     result.final_answer,
-                    str(result.overall_verdict),
+                    verdict_label(result.overall_verdict),
                     str(result.reliability_score),
                     result.model_dump_json(),
                     result.created_at.isoformat(),

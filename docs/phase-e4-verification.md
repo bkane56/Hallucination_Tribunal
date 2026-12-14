@@ -18,10 +18,10 @@ Stage latency and logical call counts are recorded via `tribunal_stage_diagnosti
 Enabled only when all of the following hold:
 
 - `TRIBUNAL_DEV_DIAGNOSTICS=true`
-- `APP_ENV` is not `production`, `prod`, or `staging`
-- process is not running on Vercel/serverless
+- `APP_ENV` is explicitly provided and is `development` or `local` (an allowlist, since RH2; an unset value, `production`, `staging`, `preview` and any unrecognized value are denied)
+- none of the deployment indicator variables (for example `VERCEL`, `RENDER`, `DYNO`, `K_SERVICE`, `KUBERNETES_SERVICE_HOST`) is present in the process environment, even with an empty value
 
-Flag alone must not activate diagnostics in production.
+Flag alone must not activate diagnostics in production. Raw artifacts are written only to an owner-only directory with owner-only files; see [release-hardening.md](release-hardening.md) (RH2) for the full policy, the `chmod 700` remediation for an existing directory, and the platform limitations.
 
 ## Evidence adequacy (E.4.1)
 

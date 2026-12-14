@@ -50,6 +50,7 @@ from hallucination_tribunal.models.domain import (
     StageTelemetryRecord,
     TribunalResult,
     ValidationWarning,
+    verdict_label,
 )
 from hallucination_tribunal.retrieval.service import RetrievalService
 from hallucination_tribunal.tribunal.abstention import is_pure_abstention
@@ -921,7 +922,7 @@ class TribunalOrchestrator:
             tribunal_result_id=result.tribunal_result_id,
             correlation_id=correlation_id,
             reliability_score=str(reliability),
-            overall_verdict=str(overall),
+            overall_verdict=verdict_label(overall),
             latency_ms=round((time.perf_counter() - start) * 1000, 2),
             independent_retrieval=independent,
             logical_llm_calls=sum(

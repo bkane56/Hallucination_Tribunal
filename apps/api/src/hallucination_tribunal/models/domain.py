@@ -24,6 +24,11 @@ class Verdict(str, Enum):
     NOT_ENOUGH_EVIDENCE = "Not Enough Evidence"
 
 
+def verdict_label(value: Verdict | str) -> str:
+    """Canonical stored label: the enum value (not ``str(Verdict.X)``), or the string."""
+    return value.value if isinstance(value, Verdict) else str(value)
+
+
 VERDICT_SCORES: dict[Verdict, float] = {
     Verdict.SUPPORTED: 1.0,
     Verdict.PARTIALLY_SUPPORTED: 0.6,

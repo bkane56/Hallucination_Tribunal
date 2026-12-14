@@ -122,14 +122,14 @@ docker compose --profile ollama up --build
 
 ## Tests
 
-CI runs on push/PR via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+CI is defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs on pushes to `main`, `master` and `feature/**` and on pull requests. It gates backend lint (Ruff, pinned) and tests (80% coverage), and frontend lint, type check, unit coverage (90% lines and statements, 75% functions and branches), production build, and Playwright. See [docs/release-hardening.md](docs/release-hardening.md) for current verification status.
 
 ```bash
 # Backend (from apps/api — coverage gate is 80%)
-cd apps/api && uv run pytest --cov=hallucination_tribunal --cov-report=term-missing
+cd apps/api && uv sync --extra dev --locked && uv run ruff check . && uv run pytest --cov=hallucination_tribunal --cov-report=term-missing
 
 # Frontend
-cd apps/web && yarn test:coverage
+cd apps/web && yarn lint && yarn typecheck && yarn test:coverage && yarn build
 
 # End-to-end (Playwright)
 cd apps/web && yarn playwright install chromium && yarn test:e2e

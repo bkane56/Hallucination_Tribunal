@@ -13,7 +13,9 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
  */
 
 const FIXTURE_DIR = path.join(__dirname, "fixtures", "phase-f");
-const SCREENSHOT_DIR = path.join(__dirname, "..", "..", "..", "docs", "phase-f-walkthrough");
+const SCREENSHOT_DIR = process.env.PHASE_F_SCREENSHOT_DIR
+  ? path.resolve(process.env.PHASE_F_SCREENSHOT_DIR)
+  : null;
 
 const POLICY_VERSION = "v2_distribution_aggregate_v1";
 const DISCLOSURE =
@@ -59,12 +61,19 @@ async function distributionCounts(page: Page): Promise<Record<string, string>> {
   return counts;
 }
 
+/**
+ * Captures the full page. Files are written to the committed documentation directory
+ * only when PHASE_F_SCREENSHOT_DIR is set (a deliberate refresh). Otherwise the image
+ * is attached to the Playwright report so ordinary and CI runs never modify the repository.
+ */
 async function screenshot(page: Page, name: string) {
-  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  await page.screenshot({
-    path: path.join(SCREENSHOT_DIR, `${name}.png`),
-    fullPage: true,
-  });
+  const image = await page.screenshot({ fullPage: true });
+  if (SCREENSHOT_DIR) {
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    fs.writeFileSync(path.join(SCREENSHOT_DIR, `${name}.png`), image);
+    return;
+  }
+  await test.info().attach(name, { body: image, contentType: "image/png" });
 }
 
 function contradictionAlert(page: Page): Locator {
