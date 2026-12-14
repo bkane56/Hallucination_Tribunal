@@ -19,7 +19,7 @@ Across those executions the application observed:
 - zero application-level retries
 - zero conservative fallbacks
 
-Owner-confirmed, from the structured execution logs: all three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True`. The setting was not recorded in this closure document when it was first written. The repository default `TRIBUNAL_INDEPENDENT_RETRIEVAL=false` is unchanged, and its release disposition remains an owner decision.
+Owner-confirmed, from the structured execution logs: all three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True`. The setting was not recorded in this closure document when it was first written. At the time of Phase E the repository default was `TRIBUNAL_INDEPENDENT_RETRIEVAL=false`. Disposition update (RH3): the owner enabled independent retrieval by default for V2.0, and `false` remains a supported configuration. See [release-hardening.md](release-hardening.md).
 
 These results record mechanical success of the accepted executions. They do not establish that every semantic limitation is resolved.
 

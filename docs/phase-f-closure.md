@@ -4,7 +4,7 @@
 
 **Phase F is accepted.** The independent review (King Bob IV) approved Phase F with nonblocking comments. The owner accepted the Phase F implementation, the live application acceptance tests, the synthetic walkthrough, the D1 correction, and the O1 resolution.
 
-**V2.0 release authorization remains pending.** Phase F was committed and pushed to `feature/hallucination-tribunal-v2` at `8f134c42530ab395588c527ee056fe7413d131d8` (`feat(tribunal): complete Phase F scoring transparency and acceptance`). It has not been merged, tagged, or deployed. The nonblocking review findings and other release-hardening items below, and the open owner decisions, are tracked under "Remaining release blockers".
+**V2.0 release authorization remains pending** (RH3 prepared the release; see [release-hardening.md](release-hardening.md) and [release-notes-v2.0.0.md](release-notes-v2.0.0.md)). Phase F was committed and pushed to `feature/hallucination-tribunal-v2` at `8f134c42530ab395588c527ee056fe7413d131d8` (`feat(tribunal): complete Phase F scoring transparency and acceptance`). It has not been merged, tagged, or deployed. The nonblocking review findings and other release-hardening items below, and the open owner decisions, are tracked under "Remaining release blockers".
 
 ## What changed
 
@@ -45,7 +45,7 @@ All Contradicted implies Contradicted. The converse is not true: R3 can produce 
 
 ## Independent retrieval
 
-Owner-confirmed from structured execution logs: all three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True`. No paid evaluation was repeated. The repository default `TRIBUNAL_INDEPENDENT_RETRIEVAL=false` was retained. Its release disposition remains an owner decision.
+Owner-confirmed from structured execution logs: all three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True`. No paid evaluation was repeated. At Phase F closure the repository default was `TRIBUNAL_INDEPENDENT_RETRIEVAL=false`. Disposition update (RH3): the owner enabled independent retrieval by default for V2.0. The claim that the four Phase F live acceptance runs used independent retrieval comes from the December 14 development handoff and is not independently verified from execution logs; a read-only query of the local result database found all five Phase F-era results recording `independent_retrieval=true`. The evidence and its limits are in [release-hardening.md](release-hardening.md) (RH3).
 
 ## Verification results
 
@@ -119,10 +119,10 @@ Disposition update (RH1): resolved in RH1, accepted, committed and pushed at `e4
 
 These are implementation-session observations. They are not independent review findings and are tracked separately from F-NB01 to F-NB03. None is blocking.
 
-- Frontend coverage, production build, and Playwright were not CI gates when Phase F closed. RH2 (RH2-04) adds them to the workflow; the workflow has not yet been executed on GitHub Actions. See [release-hardening.md](release-hardening.md).
+- Frontend coverage, production build, and Playwright were not CI gates when Phase F closed. RH2 (RH2-04) added them to the workflow, which later succeeded on GitHub Actions ([run 49357906498](https://github.com/bkane56/Hallucination_Tribunal/actions/runs/49357906498)). The failure-only artifact upload remains unvalidated. See [release-hardening.md](release-hardening.md).
 - `yarn tsc --noEmit` reported one pre-existing error in `src/lib/api/client.test.ts`, and repo-wide ruff reported five pre-existing unused-import findings in files outside Phase F. Both were corrected in RH1 (RH1-04, RH1-05), accepted, committed and pushed at `e42e15e`.
 - The SQLite `overall_verdict` column was written with `str(result.overall_verdict)` (the text `Verdict.SUPPORTED`). RH2-03 writes the canonical label for new rows; historical rows are not migrated.
-- App version metadata remains `0.1.0`.
+- App version metadata was `0.1.0` at Phase F closure and is `2.0.0` as of RH3.
 
 ## Verification limitations
 
@@ -141,11 +141,12 @@ These are implementation-session observations. They are not independent review f
 
 ## Remaining release blockers
 
-V2.0 release authorization is pending. Open items:
+Updated by RH3. V2.0 release authorization is pending. The owner decisions below are recorded; none authorizes a merge, tag, release or deployment.
 
-- Owner decision on the independent-retrieval default (currently `false`; E.4.5.1 live runs used `true`).
-- Release hardening tracked in [release-hardening.md](release-hardening.md). RH1 resolved F-NB01, F-NB02, F-NB03, RH1-04, and RH1-05 (accepted, committed and pushed at `e42e15e`). RH2 (security and infrastructure) status and the remaining hardening items are listed in that document.
-- Release notes with limitations (draft above).
-- Owner acceptance of the earlier-phase exit-checklist items (every claim evaluated, citation validation, grounded revision with bounded correction).
-- Owner sign-off on V2.0, version metadata (`__version__` is still `0.1.0`), tagging, merge, and deployment. None were performed or authorized.
+- Independent-retrieval default: decided. Enabled by default for V2.0; `false` stays supported. Implemented in RH3.
+- Release hardening: RH1 and RH2 are accepted and RH2 is CI verified. RH3 and RH3.1 were independently reviewed (APPROVE, no release-blocking findings) and accepted by the owner, and are committed to the feature branch. CI results, the release sequence, merge, tag, deployment and the hosted smoke test remain outstanding. See [release-hardening.md](release-hardening.md).
+- Release notes with limitations: [release-notes-v2.0.0.md](release-notes-v2.0.0.md).
+- Earlier-phase exit-checklist items (every claim evaluated, citation validation, grounded revision with bounded correction): accepted by the owner on the basis of the accepted implementation and verification records.
+- Version metadata: `2.0.0` (RH3). Tagging, merge and deployment follow the release sequence in [deployment.md](deployment.md) and need explicit authorization.
+- Production dependency reproducibility: the Dockerfile now installs from `uv.lock` (RH3.1). The default image passed local linux/amd64 container verification (emulated); the live Render build path needs owner confirmation. The tiktoken encoding is now cached in the image and offline startup was verified. See [deployment.md](deployment.md#production-dependency-reproducibility).
 - No V2.1 work may start until the owner signs V2.0 done.

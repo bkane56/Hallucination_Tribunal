@@ -20,6 +20,10 @@ def reset_state(tmp_path, monkeypatch):
     monkeypatch.setenv("SQLITE_DATABASE_PATH", str(db_path))
     monkeypatch.setenv("UPLOAD_DIRECTORY", str(upload_dir))
     monkeypatch.setenv("CHROMA_PERSIST_DIRECTORY", str(chroma_dir))
+    # Process environment variables take precedence over any developer .env file, so no
+    # ordinary test can write diagnostic artifacts into the real data/diagnostics directory.
+    # The directory is intentionally not created: diagnostics create it only when enabled.
+    monkeypatch.setenv("DIAGNOSTICS_DIRECTORY", str(tmp_path / "diagnostics"))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
     get_settings.cache_clear()

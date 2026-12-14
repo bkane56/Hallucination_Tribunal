@@ -11,8 +11,8 @@ from hallucination_tribunal.constants.tribunal import (
 )
 
 
-def test_independent_retrieval_default_is_disabled():
-    assert DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL is False
+def test_independent_retrieval_default_is_enabled():
+    assert DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL is True
 
 
 def test_scoring_version_strings_are_distinct():

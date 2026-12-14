@@ -624,6 +624,9 @@ def test_semantic_caller_isolates_a_storage_failure(insecure_dir):
     assert list(insecure_dir.iterdir()) == []
 
 
-def test_default_settings_use_the_repository_diagnostics_directory():
+def test_default_settings_use_the_repository_diagnostics_directory(monkeypatch):
+    # The shared fixture pins DIAGNOSTICS_DIRECTORY to a temporary path; remove it so the
+    # declared default is observed. This test only reads the setting and writes nothing.
+    monkeypatch.delenv("DIAGNOSTICS_DIRECTORY", raising=False)
     settings = Settings(_env_file=None)
     assert settings.diagnostics_directory == "./data/diagnostics"

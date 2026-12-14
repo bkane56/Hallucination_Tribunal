@@ -39,6 +39,8 @@ services:
         value: chromadb
       - key: RETRIEVAL_MODE
         value: hybrid
+      - key: TRIBUNAL_INDEPENDENT_RETRIEVAL
+        value: "true"
       - key: LOG_LEVEL
         value: info
       - key: CHROMA_PERSIST_DIRECTORY

@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from hallucination_tribunal import __version__
 from hallucination_tribunal.models.coercion import CoercedReliabilityScore, CoercedVerdict
 from hallucination_tribunal.models.domain import (
     Claim,
@@ -24,7 +25,7 @@ from hallucination_tribunal.models.domain import (
 
 class HealthResponse(BaseModel):
     status: str = "ok"
-    version: str = "0.1.0"
+    version: str = __version__
 
 
 class DocumentResponse(BaseModel):

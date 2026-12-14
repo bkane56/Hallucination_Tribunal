@@ -635,15 +635,15 @@ never loop beyond MAX_REVISION_CORRECTION_PASSES
 - Overall verdict behavior change can alter eval pass rates. Snapshot baselines before/after; policy version switch for aggregation if needed.
 
 **V2.0 exit checklist (status after Phase F implementation; see [phase-f-closure.md](phase-f-closure.md)):**
-- [ ] Independent Prosecutor + Judge retrieval default enabled only after B+C+D verification. **Open, owner decision.** The default remains `false`. The three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True` (owner-confirmed from structured execution logs).
-- [ ] Every claim evaluated; Judge queries independent of Prosecutor; overflow NEE policy covered. Implemented in Phases B-D and covered by the regression suite; owner acceptance pending.
-- [ ] Citation/claim validation active; no silent ID remaps. Implemented in Phases D-E and covered by the regression suite; owner acceptance pending.
-- [ ] Grounded revision + bounded correction + O4 conservative fallback. Implemented in Phase E; owner acceptance pending.
+- [x] Independent Prosecutor + Judge retrieval default enabled only after B+C+D verification. **Done in RH3 by owner decision.** The default is `true`; `false` remains supported. The three December 12 Phase E.4.5.1 live acceptance executions ran with `independent_retrieval=True` (owner-confirmed from structured execution logs).
+- [x] Every claim evaluated; Judge queries independent of Prosecutor; overflow NEE policy covered. Implemented in Phases B-D and covered by the regression suite; accepted by the owner in RH3 on the basis of the accepted implementation and verification records.
+- [x] Citation/claim validation active; no silent ID remaps. Implemented in Phases D-E and covered by the regression suite; accepted by the owner in RH3.
+- [x] Grounded revision + bounded correction + O4 conservative fallback. Implemented in Phase E; accepted by the owner in RH3.
 - [x] `reliability_scoring_version` + `overall_verdict_policy_version`, distribution, contradiction banner, disclaimer (Phase F)
 - [x] Backward-compat tests green for payloads and API consumers (Phase F)
 - [x] All phase tests executed; coverage of changed business logic reported (>=90%) (Phase F; results in phase-f-closure.md)
 - [x] Synthetic walkthrough recorded in `phase-f-closure.md`. **Performed and approved December 13, 2026; defect D1 corrected, O1 documented as absent execution metadata.**
-- [ ] Release notes with limitations; **V2.0 separately releasable**. **Not written;** limitations are drafted in phase-f-closure.md.
+- [x] Release notes with limitations; **V2.0 separately releasable**. Written in RH3: [release-notes-v2.0.0.md](release-notes-v2.0.0.md).
 - [ ] Do **not** start V2.1 until owner signs V2.0 done
 
 ---
@@ -830,7 +830,7 @@ Focus modules: `query_builder`, `evidence`, `validation`, `revision`, `scoring`,
 | API clients | Additive response fields; `top_k` retained |
 | UI | Tolerate missing V2 fields; progressive enhancement |
 | SQLite `tribunal_results.payload` | JSON blob; Pydantic defaults for missing keys; no destructive migration |
-| Feature flags | `TRIBUNAL_INDEPENDENT_RETRIEVAL` (default false until B+C+D pass), optional UI lab flag |
+| Feature flags | `TRIBUNAL_INDEPENDENT_RETRIEVAL` (default true for V2.0 after B+C+D passed; `false` supported), optional UI lab flag |
 | Git | Work on `feature/hallucination-tribunal-v2`; use existing tag `v1-baseline-36e3d15` (do not recreate); small reviewable PRs per phase |
 | Deploy | Do not change Render/Vercel secrets; new env vars optional with safe defaults |
 | Rollback | Per-phase flag off or revert PR; V1 tag remains runnable |

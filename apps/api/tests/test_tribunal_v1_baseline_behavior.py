@@ -1,4 +1,8 @@
-"""Locks V1 shared-retrieval tribunal behavior until independent retrieval ships."""
+"""Locks the shared-retrieval tribunal path (TRIBUNAL_INDEPENDENT_RETRIEVAL=false).
+
+Independent retrieval is the V2.0 default. The shared path stays a supported
+configuration, so its behavior is pinned here with the flag set explicitly.
+"""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,9 +21,19 @@ from hallucination_tribunal.models.domain import (
 from hallucination_tribunal.tribunal.orchestrator import TribunalOrchestrator
 
 
-def test_independent_retrieval_flag_defaults_false():
-    settings = Settings(openai_api_key="test-key")
-    assert settings.tribunal_independent_retrieval is False
+def test_independent_retrieval_flag_defaults_true(monkeypatch):
+    monkeypatch.delenv("TRIBUNAL_INDEPENDENT_RETRIEVAL", raising=False)
+    settings = Settings(_env_file=None, openai_api_key="test-key")
+    assert settings.tribunal_independent_retrieval is True
+
+
+def test_independent_retrieval_flag_false_is_supported(monkeypatch):
+    get_settings.cache_clear()
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("TRIBUNAL_INDEPENDENT_RETRIEVAL", "false")
+    get_settings.cache_clear()
+    assert get_settings().tribunal_independent_retrieval is False
+    get_settings.cache_clear()
 
 
 def test_independent_retrieval_flag_reads_env(monkeypatch):
@@ -46,8 +60,12 @@ async def test_v1_orchestrator_retrieves_once_and_shares_sources(
     mock_objections,
     mock_verdicts,
     mock_revise,
+    monkeypatch,
 ):
     """Phase A baseline: exactly one retrieve() call; agents receive the same sources."""
+    get_settings.cache_clear()
+    monkeypatch.setenv("TRIBUNAL_INDEPENDENT_RETRIEVAL", "false")
+    get_settings.cache_clear()
     sources = [
         RetrievedSource(
             chunk_id="c1",

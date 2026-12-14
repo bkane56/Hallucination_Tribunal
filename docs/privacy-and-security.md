@@ -11,8 +11,18 @@
 
 - Document chunks are sent to OpenAI when `EMBEDDING_PROVIDER=openai`
 - Tribunal prompts are sent to OpenAI when `LLM_PROVIDER=openai`
-- The Vercel UI never talks to OpenAI directly — only to the Render API over HTTPS
+- The Vercel UI never talks to OpenAI directly, only to the Render API over HTTPS
 - Set `OPENAI_API_KEY` only on the Render API service
+
+## Independent retrieval (V2.0 default)
+
+With `TRIBUNAL_INDEPENDENT_RETRIEVAL=true` the Prosecutor and Judge run extra retrieval queries built from extracted claim text. These are embedding queries only and add no LLM stage. With `EMBEDDING_PROVIDER=openai`, claim text and the question are sent to OpenAI as embedding input, in addition to the question already sent by the Witness retrieval. Retrieved chunks are still limited to the request's authorized `document_ids`, and chunks outside that scope are dropped. `TRIBUNAL_INDEPENDENT_RETRIEVAL=false` restores shared Witness retrieval (one retrieval call).
+
+## What the application does not guarantee
+
+- It does not guarantee factual accuracy, remove hallucinations or establish that an answer is complete. Tribunal verdicts are model judgments constrained by deterministic validation, and the Claim Support Score is a heuristic.
+- The API has no authentication or per-user data isolation in V2.0. Treat a deployment as a single-tenant demonstration and do not load confidential or regulated data into a shared instance.
+- Stored results, uploaded files and vectors are retained on the API host until the operator removes them.
 
 ## Self-hosted providers
 

@@ -1,7 +1,8 @@
 """Tribunal V2 constants (budgets, scoring versions, feature defaults)."""
 
-# Independent retrieval (Phases B–D). Production default remains disabled until B+C+D pass.
-DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL = False
+# Independent Prosecutor and Judge retrieval (Phases B to D). Enabled by default for V2.0.
+# TRIBUNAL_INDEPENDENT_RETRIEVAL=false remains a supported configuration (shared Witness evidence).
+DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL = True
 
 # D1 retrieval budgets
 MAX_CLAIMS_FOR_PER_CLAIM_RETRIEVAL = 8
