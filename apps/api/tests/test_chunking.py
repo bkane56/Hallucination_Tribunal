@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 from hallucination_tribunal.documents.chunker import chunk_segments, estimate_tokens
 from hallucination_tribunal.documents.extractors import ExtractedSegment, TextExtractor
 

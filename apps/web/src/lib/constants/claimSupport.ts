@@ -38,3 +38,21 @@ export const VALIDATION_STATUS_LABELS: Record<string, string> = {
   judge_citation_validation_failed: "Judge citation validation failed",
   claim_extraction_failed: "Claim extraction failed",
 };
+
+export const VALIDATION_STATUS_CONSERVATIVE_FALLBACK = "conservative_fallback";
+
+/** Statuses whose specific cause is carried by the revision notices. */
+export const VALIDATION_FAILURE_STATUSES: readonly string[] = [
+  "revision_validation_failed",
+  "judge_citation_validation_failed",
+  "claim_extraction_failed",
+];
+
+export const FALLBACK_EXPLANATION =
+  "This Final Ruling is not the unverified Witness draft; see revision notices below.";
+
+export const FAILURE_CAUSE_EXPLANATION =
+  "The specific cause is listed in the revision notices below.";
+
+/** Legacy banner for results that carry a fallback warning but no structured status. */
+export const LEGACY_FALLBACK_BANNER = `Conservative fallback applied. ${FALLBACK_EXPLANATION}`;

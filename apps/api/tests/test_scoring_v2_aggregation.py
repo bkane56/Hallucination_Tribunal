@@ -204,6 +204,41 @@ def test_threshold_uses_exact_integer_counts_not_rounded_share():
     assert compute_overall_verdict(_verdicts(s=5000, n=5000)) == Verdict.NOT_ENOUGH_EVIDENCE
 
 
+# F-NB02: each distribution has a rounded Insufficient Evidence Share of exactly 0.5000,
+# so only exact integer-count arithmetic separates the verdicts. Rounded-share
+# comparison (share >= 0.5 after four-decimal rounding) would classify the first
+# row, and a strict-greater comparison would classify the second row, incorrectly.
+EXACT_THRESHOLD_CASES = [
+    pytest.param(dict(s=5001, n=5000), Verdict.PARTIALLY_SUPPORTED, id="r7-5000-of-10001"),
+    pytest.param(dict(s=5000, n=5000), Verdict.NOT_ENOUGH_EVIDENCE, id="r5-5000-of-10000"),
+    pytest.param(dict(s=5000, n=5001), Verdict.NOT_ENOUGH_EVIDENCE, id="r5-5001-of-10001"),
+    # The same threshold distinction inside the R3 residual contradiction policy
+    # (Contradicted mixed with Unsupported and NEE, no positive support).
+    pytest.param(dict(c=4001, u=1000, n=5000), Verdict.CONTRADICTED, id="r3-5000-of-10001"),
+    pytest.param(dict(c=4000, u=1000, n=5000), Verdict.NOT_ENOUGH_EVIDENCE, id="r3-5000-of-10000"),
+    pytest.param(dict(c=4000, u=1000, n=5001), Verdict.NOT_ENOUGH_EVIDENCE, id="r3-5001-of-10001"),
+]
+
+
+@pytest.mark.parametrize("counts,expected", EXACT_THRESHOLD_CASES)
+def test_exact_threshold_arithmetic_differs_from_rounded_share(counts, expected):
+    verdicts = _verdicts(**counts)
+    nee = counts["n"]
+    total = len(verdicts)
+    assert total in (10000, 10001)
+    # The rounded share is 0.5000 in every case, so it cannot decide the verdict.
+    assert compute_unverified_share(verdicts) == 0.5
+    assert round(nee / total, 4) == 0.5
+    assert compute_overall_verdict(verdicts) == expected
+    # The exact ratio, not the rounded one, decides.
+    assert (Fraction(nee, total) >= Fraction(1, 2)) == (
+        expected == Verdict.NOT_ENOUGH_EVIDENCE
+    )
+    summary = summarize_claim_support(_claims_for(verdicts), verdicts)
+    assert summary.overall_verdict == expected
+    assert summary.unverified_share == 0.5
+
+
 def _all_count_vectors(max_total: int):
     for counts in product(range(max_total + 1), repeat=5):
         if sum(counts) <= max_total:
@@ -260,6 +295,201 @@ def test_exhaustive_invariants(counts):
     if result == Verdict.NOT_ENOUGH_EVIDENCE:
         assert positive == 0 or c == 0
         assert _nee_share_at_least_half(n, total)
+
+
+# --- F-NB01: independently specified label regions -------------------------
+#
+# Each overall label is specified below as a flat predicate over the five counts.
+# The regions are written from the approved policy (R0-R8), use only integer
+# arithmetic, and do not apply a first-match ordering. For every count vector
+# exactly one region must hold, and the production label must be that region's
+# label. This is a specification of the policy, not a copy of the implementation.
+
+
+def _is_supported(s, p, u, c, n):
+    total = s + p + u + c + n
+    return total > 0 and s == total
+
+
+def _is_contradicted(s, p, u, c, n):
+    total = s + p + u + c + n
+    if total == 0:
+        return False
+    all_contradicted = c == total
+    # R3 residual: contradiction with no positive support and NEE share below 0.5.
+    residual = c > 0 and s + p == 0 and 2 * n < total
+    return all_contradicted or residual
+
+
+def _is_partially_supported(s, p, u, c, n):
+    total = s + p + u + c + n
+    positive = s + p
+    # R2: any contradiction alongside positive support, regardless of NEE share.
+    contradiction_with_support = c > 0 and positive > 0
+    # R7: no contradiction, positive support, NEE share below 0.5, not all Supported.
+    uncontradicted_partial = (
+        total > 0 and c == 0 and positive > 0 and 2 * n < total and s < total
+    )
+    return contradiction_with_support or uncontradicted_partial
+
+
+def _is_unsupported(s, p, u, c, n):
+    total = s + p + u + c + n
+    # R4 and R8: no contradiction, no positive support, NEE share below 0.5.
+    return total > 0 and c == 0 and s + p == 0 and 2 * n < total
+
+
+def _is_not_enough_evidence(s, p, u, c, n):
+    total = s + p + u + c + n
+    if total == 0:
+        return True  # R0
+    # R5 and the R3 NEE outcome: NEE share at least 0.5 when contradiction does not
+    # coexist with positive support.
+    return 2 * n >= total and (c == 0 or s + p == 0)
+
+
+REGIONS = {
+    Verdict.SUPPORTED: _is_supported,
+    Verdict.PARTIALLY_SUPPORTED: _is_partially_supported,
+    Verdict.UNSUPPORTED: _is_unsupported,
+    Verdict.CONTRADICTED: _is_contradicted,
+    Verdict.NOT_ENOUGH_EVIDENCE: _is_not_enough_evidence,
+}
+
+
+def _expected_label(counts) -> Verdict:
+    matching = [label for label, region in REGIONS.items() if region(*counts)]
+    assert len(matching) == 1, f"regions are not a partition for {counts}: {matching}"
+    return matching[0]
+
+
+def _distribution(counts) -> dict[str, int]:
+    return {
+        label.value: count
+        for label, count in zip((S, P, U, C, N), counts, strict=True)
+    }
+
+
+EXHAUSTIVE_MAX_TOTAL = 8
+ALL_VECTORS = list(_all_count_vectors(EXHAUSTIVE_MAX_TOTAL))
+
+
+def test_label_regions_partition_every_count_vector():
+    # Mutually exclusive and collectively exhaustive over every vector checked.
+    assert len(ALL_VECTORS) == 1287  # C(8 + 5, 5) vectors with total <= 8
+    for counts in ALL_VECTORS:
+        _expected_label(counts)
+
+
+def test_every_count_vector_receives_exactly_the_specified_label():
+    mismatches = [
+        (counts, _expected_label(counts), aggregate_overall_verdict(_distribution(counts)))
+        for counts in ALL_VECTORS
+        if aggregate_overall_verdict(_distribution(counts)) != _expected_label(counts)
+    ]
+    assert mismatches == []
+
+
+def test_every_label_is_reachable_in_the_exhaustive_set():
+    reached = {_expected_label(counts) for counts in ALL_VECTORS}
+    assert reached == set(Verdict)
+
+
+def test_named_policy_guarantees_over_every_count_vector():
+    for counts in ALL_VECTORS:
+        s, p, u, c, n = counts
+        total = sum(counts)
+        result = aggregate_overall_verdict(_distribution(counts))
+        # R0: empty distributions are Not Enough Evidence.
+        if total == 0:
+            assert result == Verdict.NOT_ENOUGH_EVIDENCE
+        # All Supported produces Supported, and only all Supported produces Supported.
+        assert (result == Verdict.SUPPORTED) == (total > 0 and s == total), counts
+        # All Contradicted produces Contradicted.
+        if total > 0 and c == total:
+            assert result == Verdict.CONTRADICTED
+        # Contradiction precedence: Contradicted with positive support is never
+        # Contradicted, Supported or NEE; it is Partially Supported.
+        if c > 0 and s + p > 0:
+            assert result == Verdict.PARTIALLY_SUPPORTED, counts
+        # A distribution containing Contradicted can never be Supported or Unsupported.
+        if c > 0:
+            assert result not in (Verdict.SUPPORTED, Verdict.UNSUPPORTED), counts
+
+
+@pytest.mark.parametrize("total", range(1, EXHAUSTIVE_MAX_TOTAL + 1))
+def test_exact_nee_threshold_over_every_vector_with_no_contradiction(total):
+    for counts in ALL_VECTORS:
+        s, p, u, c, n = counts
+        if sum(counts) != total or c != 0 or s + p == 0:
+            continue
+        result = aggregate_overall_verdict(_distribution(counts))
+        at_or_above = Fraction(n, total) >= Fraction(1, 2)
+        if at_or_above:
+            assert result == Verdict.NOT_ENOUGH_EVIDENCE, counts
+        elif s == total:
+            assert result == Verdict.SUPPORTED, counts
+        else:
+            assert result == Verdict.PARTIALLY_SUPPORTED, counts
+
+
+def _substitute(label_from: Verdict, label_to: Verdict, applies):
+    """Mutant: relabel results of `label_from` as `label_to` on vectors where `applies`."""
+
+    def mutant(distribution: dict[str, int]) -> Verdict:
+        result = aggregate_overall_verdict(distribution)
+        counts = tuple(distribution[label.value] for label in (S, P, U, C, N))
+        if result == label_from and applies(counts):
+            return label_to
+        return result
+
+    return mutant
+
+
+MUTANTS = {
+    "all-supported-as-partially-supported": _substitute(S, P, lambda c: True),
+    "partially-supported-as-supported": _substitute(P, S, lambda c: True),
+    "empty-as-unsupported": _substitute(N, U, lambda c: sum(c) == 0),
+    "all-contradicted-as-nee": _substitute(C, N, lambda c: c[3] == sum(c)),
+    "all-contradicted-as-partially-supported": _substitute(C, P, lambda c: c[3] == sum(c)),
+    "residual-contradicted-as-nee": _substitute(C, N, lambda c: c[3] != sum(c)),
+    "contradiction-with-support-as-contradicted": _substitute(P, C, lambda c: c[3] > 0),
+    "contradiction-with-support-as-nee": _substitute(P, N, lambda c: c[3] > 0),
+    "nee-tie-as-partially-supported": _substitute(
+        N, P, lambda c: sum(c) > 0 and 2 * c[4] == sum(c) and c[0] + c[1] > 0
+    ),
+    "nee-majority-as-unsupported": _substitute(N, U, lambda c: 2 * c[4] > sum(c)),
+    "unsupported-as-nee": _substitute(U, N, lambda c: True),
+    "unsupported-as-contradicted": _substitute(U, C, lambda c: True),
+    "all-nee-as-unsupported": _substitute(N, U, lambda c: sum(c) > 0 and c[4] == sum(c)),
+}
+
+
+@pytest.mark.parametrize("name", sorted(MUTANTS))
+def test_label_substitution_mutants_are_detected(name):
+    """The strengthened assertions fail for every incorrect label substitution."""
+    mutant = MUTANTS[name]
+    detected = [
+        counts
+        for counts in ALL_VECTORS
+        if mutant(_distribution(counts)) != _expected_label(counts)
+    ]
+    assert detected, f"mutant {name} was not detected by the exhaustive oracle"
+
+
+def test_invariant_checks_alone_miss_the_all_supported_substitution():
+    """Documents F-NB01: the former invariants do not require the exact label.
+
+    An all-Supported distribution relabelled Partially Supported satisfies every
+    necessary condition in the old invariant test (Partially Supported only needs
+    positive support), while the region oracle rejects it.
+    """
+    distribution = _distribution((3, 0, 0, 0, 0))
+    mutant = MUTANTS["all-supported-as-partially-supported"]
+    result = mutant(distribution)
+    assert result == Verdict.PARTIALLY_SUPPORTED
+    assert (3 + 0) > 0  # old necessary condition for Partially Supported holds
+    assert result != _expected_label((3, 0, 0, 0, 0))
 
 
 def test_residual_contradicted_cases_are_distinct_from_all_contradicted():

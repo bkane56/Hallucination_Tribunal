@@ -272,5 +272,8 @@ test("scenario 4b: validation status display is independent of the claim distrib
   await page.getByRole("button", { name: "Run Tribunal" }).click();
   await expect(validationLine(page)).toContainText("Conservative fallback applied");
   await expect(validationLine(page)).not.toContainText("not recorded");
+  // The outcome is named once; the supplementary note does not repeat the wording (F-NB03).
+  await expect(page.getByText("Conservative fallback applied")).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "not the unverified Witness draft" })).toHaveCount(1);
   await expect(card(page, "Claim Support Score")).toContainText("Not Applicable");
 });

@@ -4,7 +4,7 @@
 
 **Phase F is accepted.** The independent review (King Bob IV) approved Phase F with nonblocking comments. The owner accepted the Phase F implementation, the live application acceptance tests, the synthetic walkthrough, the D1 correction, and the O1 resolution.
 
-**V2.0 release authorization remains pending.** Phase F is implemented on `feature/hallucination-tribunal-v2` and has not been committed, merged, tagged, or deployed. The nonblocking review findings and other release-hardening items below, and the open owner decisions, are tracked under "Remaining release blockers".
+**V2.0 release authorization remains pending.** Phase F was committed and pushed to `feature/hallucination-tribunal-v2` at `8f134c42530ab395588c527ee056fe7413d131d8` (`feat(tribunal): complete Phase F scoring transparency and acceptance`). It has not been merged, tagged, or deployed. The nonblocking review findings and other release-hardening items below, and the open owner decisions, are tracked under "Remaining release blockers".
 
 ## What changed
 
@@ -105,16 +105,22 @@ All three findings are nonblocking and are scheduled for V2.0 release hardening.
 
 **F-NB01: Exhaustive aggregation test strength.** The exhaustive count-combination tests (`tests/test_scoring_v2_aggregation.py`) check invariants rather than independently specified expected labels for every count vector. For example, an all-Supported distribution misclassified as Partially Supported could satisfy the existing exhaustive invariants, although the explicit decision-table tests cover that case. Disposition: nonblocking. Strengthen the exhaustive aggregation assertions during V2.0 release hardening.
 
+Disposition update (RH1, see [release-hardening.md](release-hardening.md)): implemented in the RH1 working tree, not yet committed. Independently specified label regions are checked for every count vector with total up to 8, and label-substitution mutants are shown to be detected. No production aggregation code changed.
+
 **F-NB02: Exact threshold regression.** The existing boundary test of 4999 Not Enough Evidence verdicts out of 10000 does not distinguish exact arithmetic from four-decimal rounding. Add 5000 NEE verdicts out of 10001 as a regression case: the actual share is below 0.5 but rounds to 0.5000 at four decimal places. The implementation correctly uses `Fraction` and integer counts, so this is a test improvement only. Disposition: nonblocking. Add the test during V2.0 release hardening.
 
+Disposition update (RH1): implemented in the RH1 working tree, not yet committed. The three specified distributions and the equivalent R3 residual distributions are covered, each with a rounded share of 0.5000. No production code changed.
+
 **F-NB03: Redundant fallback presentation.** The older Final Ruling banner still keys off `REVISION_CONSERVATIVE_FALLBACK`. A specific citation or revision validation failure can therefore display both its specific validation status and the generic conservative fallback banner. The live acceptance tests also demonstrated redundant conservative fallback wording. Disposition: nonblocking presentation cleanup during V2.0 release hardening. Specific failure explanations must be preserved.
+
+Disposition update (RH1): implemented in the RH1 working tree, not yet committed. `FinalRuling.tsx` now uses the structured `final_ruling_validation_status` when recorded and no longer repeats the fallback wording; the legacy warning-driven banner is kept only when no structured status is recorded. Backend status derivation is unchanged.
 
 ### Other known release-hardening items
 
 These are implementation-session observations. They are not independent review findings and are tracked separately from F-NB01 to F-NB03. None is blocking.
 
 - Frontend coverage, production build, and Playwright are not CI gates, and CI configuration was intentionally not changed.
-- `yarn tsc --noEmit` reports one pre-existing error in `src/lib/api/client.test.ts`, and repo-wide ruff reports five pre-existing unused-import findings in files outside Phase F.
+- `yarn tsc --noEmit` reported one pre-existing error in `src/lib/api/client.test.ts`, and repo-wide ruff reported five pre-existing unused-import findings in files outside Phase F. Both are corrected in the RH1 working tree (RH1-04, RH1-05), not yet committed.
 - The SQLite `overall_verdict` column is written with `str(result.overall_verdict)`, a pre-existing behavior that was not changed.
 - App version metadata remains `0.1.0`.
 
@@ -138,7 +144,7 @@ These are implementation-session observations. They are not independent review f
 V2.0 release authorization is pending. Open items:
 
 - Owner decision on the independent-retrieval default (currently `false`; E.4.5.1 live runs used `true`).
-- Release hardening for F-NB01, F-NB02, and F-NB03 (nonblocking, scheduled for V2.0 release hardening), plus the other known items above.
+- Release hardening tracked in [release-hardening.md](release-hardening.md). RH1 implements F-NB01, F-NB02, F-NB03, RH1-04, and RH1-05 in the working tree. Those changes still need owner review and a commit. The remaining hardening items are listed in that document.
 - Release notes with limitations (draft above).
 - Owner acceptance of the earlier-phase exit-checklist items (every claim evaluated, citation validation, grounded revision with bounded correction).
 - Owner sign-off on V2.0, version metadata (`__version__` is still `0.1.0`), tagging, merge, and deployment. None were performed or authorized.

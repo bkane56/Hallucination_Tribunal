@@ -162,8 +162,18 @@ export function formatShare(share: number): string {
   return `${percent}%`;
 }
 
+/** True only for a status the application recorded and this UI knows how to label. */
+export function isRecordedValidationStatus(
+  status: string | null | undefined
+): status is string {
+  return (
+    !!status && Object.prototype.hasOwnProperty.call(VALIDATION_STATUS_LABELS, status)
+  );
+}
+
 /** Unknown or absent statuses are never inferred; they read as not recorded. */
 export function formatValidationStatus(status: string | null | undefined): string {
-  if (!status) return VALIDATION_STATUS_NOT_RECORDED;
-  return VALIDATION_STATUS_LABELS[status] ?? VALIDATION_STATUS_NOT_RECORDED;
+  return isRecordedValidationStatus(status)
+    ? VALIDATION_STATUS_LABELS[status]
+    : VALIDATION_STATUS_NOT_RECORDED;
 }

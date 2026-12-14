@@ -1,7 +1,14 @@
 "use client";
 
+import {
+  FAILURE_CAUSE_EXPLANATION,
+  FALLBACK_EXPLANATION,
+  LEGACY_FALLBACK_BANNER,
+  VALIDATION_FAILURE_STATUSES,
+  VALIDATION_STATUS_CONSERVATIVE_FALLBACK,
+} from "@/lib/constants/claimSupport";
 import type { ValidationWarning } from "@/lib/types";
-import { formatValidationStatus } from "@/lib/utils";
+import { formatValidationStatus, isRecordedValidationStatus } from "@/lib/utils";
 
 interface FinalRulingProps {
   finalAnswer: string;
@@ -18,11 +25,28 @@ export function FinalRuling({
   const revisionWarnings = validationWarnings.filter((w) =>
     w.code.startsWith("REVISION_")
   );
-  const usedFallback = revisionWarnings.some(
+  const hasLegacyFallbackWarning = revisionWarnings.some(
     (w) =>
       w.code === "REVISION_CONSERVATIVE_FALLBACK" ||
       w.code === "REVISION_VALIDATION_FALLBACK"
   );
+
+  // The structured status is authoritative when recorded. It already names the
+  // outcome, so the supplementary note never repeats that wording. Fallback
+  // warnings only drive a banner for results without a structured status.
+  let explanation: string | null = null;
+  if (isRecordedValidationStatus(validationStatus)) {
+    if (validationStatus === VALIDATION_STATUS_CONSERVATIVE_FALLBACK) {
+      explanation = FALLBACK_EXPLANATION;
+    } else if (
+      VALIDATION_FAILURE_STATUSES.includes(validationStatus) &&
+      revisionWarnings.length > 0
+    ) {
+      explanation = FAILURE_CAUSE_EXPLANATION;
+    }
+  } else if (hasLegacyFallbackWarning) {
+    explanation = LEGACY_FALLBACK_BANNER;
+  }
 
   return (
     <section className="rounded-lg border border-paper-line bg-ivory p-4">
@@ -32,13 +56,12 @@ export function FinalRuling({
         {formatValidationStatus(validationStatus)}. Reported separately from claim
         support metrics.
       </p>
-      {usedFallback && (
+      {explanation && (
         <p
           className="mb-2 rounded border border-objection-amber/40 bg-objection-amber/10 px-3 py-2 text-sm text-charcoal"
           role="status"
         >
-          Conservative fallback applied. This Final Ruling is not the unverified
-          Witness draft; see revision notices below.
+          {explanation}
         </p>
       )}
       <p className="text-sm whitespace-pre-wrap">{finalAnswer}</p>

@@ -117,25 +117,122 @@ describe("FinalRuling", () => {
     expect(screen.queryByText(/^Validated/)).not.toBeInTheDocument();
   });
 
-  it("keeps specific failure notices alongside a failed status", () => {
+  const fallbackWarning = {
+    code: "REVISION_CONSERVATIVE_FALLBACK",
+    message: "Specific explanation supplied by the Tribunal.",
+  };
+
+  it("presents a recorded conservative fallback once, without repeating the status wording", () => {
     render(
       <FinalRuling
-        finalAnswer="The Tribunal could not validate the revised answer after correction."
-        validationStatus="revision_validation_failed"
-        validationWarnings={[
-          {
-            code: "REVISION_CONSERVATIVE_FALLBACK",
-            message: "Final Revision validation failed after bounded correction.",
-          },
-        ]}
+        finalAnswer="Conservative Final Ruling."
+        validationStatus="conservative_fallback"
+        validationWarnings={[fallbackWarning]}
       />
     );
     expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Conservative fallback applied"
+    );
+    expect(screen.getAllByText(/Conservative fallback applied/)).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This Final Ruling is not the unverified Witness draft; see revision notices below."
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent(/Conservative fallback applied/);
+    expect(screen.getByText(fallbackWarning.message)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["revision_validation_failed", "Revision validation failed", "Final Revision validation failed after bounded correction."],
+    ["judge_citation_validation_failed", "Judge citation validation failed", "The Judge could not produce valid citations."],
+    ["claim_extraction_failed", "Claim extraction failed", "Claim extraction failed; no claims could be adjudicated."],
+  ])("shows %s with its specific notice and no generic fallback banner", (status, label, message) => {
+    render(
+      <FinalRuling
+        finalAnswer="The Tribunal could not produce a validated ruling."
+        validationStatus={status}
+        validationWarnings={[{ code: "REVISION_CONSERVATIVE_FALLBACK", message }]}
+      />
+    );
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(label);
+    expect(screen.queryByText(/Conservative fallback applied/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not the unverified Witness draft/)).not.toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The specific cause is listed in the revision notices below."
+    );
+    expect(screen.getByLabelText("Revision notices")).toBeInTheDocument();
+  });
+
+  it("omits the cause pointer for a failure status without revision notices", () => {
+    render(<FinalRuling finalAnswer="Answer." validationStatus="revision_validation_failed" />);
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
       "Revision validation failed"
     );
-    expect(
-      screen.getByText("Final Revision validation failed after bounded correction.")
-    ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/Conservative fallback applied/);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Revision notices")).not.toBeInTheDocument();
+  });
+
+  it.each(["validated", "validated_after_correction"])(
+    "shows no supplementary note for successful status %s",
+    (status) => {
+      render(
+        <FinalRuling
+          finalAnswer="Grounded answer."
+          validationStatus={status}
+          validationWarnings={[
+            {
+              code: "REVISION_CORRECTION_APPLIED",
+              message: "Bounded correction was applied successfully.",
+            },
+          ]}
+        />
+      );
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Conservative fallback applied/)).not.toBeInTheDocument();
+      expect(screen.getByText("REVISION_CORRECTION_APPLIED")).toBeInTheDocument();
+    }
+  );
+
+  it("lets a recorded status take precedence over a contradictory legacy fallback warning", () => {
+    render(
+      <FinalRuling
+        finalAnswer="Grounded answer."
+        validationStatus="validated"
+        validationWarnings={[fallbackWarning]}
+      />
+    );
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validated"
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText(fallbackWarning.message)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["null", null],
+    ["unrecognized", "something_new"],
+  ])("keeps the legacy fallback banner when structured status is %s", (_n, status) => {
+    render(
+      <FinalRuling
+        finalAnswer="Conservative Final Ruling."
+        validationStatus={status}
+        validationWarnings={[fallbackWarning]}
+      />
+    );
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validation status not recorded"
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Conservative fallback applied. This Final Ruling is not the unverified Witness draft; see revision notices below."
+    );
+    expect(screen.getByText(fallbackWarning.message)).toBeInTheDocument();
+  });
+
+  it("does not treat inherited object keys as a recorded status", () => {
+    render(<FinalRuling finalAnswer="Answer." validationStatus="constructor" />);
+    expect(screen.getByText(/Final Ruling validation:/).parentElement).toHaveTextContent(
+      "Validation status not recorded"
+    );
   });
 });

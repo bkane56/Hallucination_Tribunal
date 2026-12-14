@@ -111,13 +111,12 @@ describe("api client", () => {
   });
 
   it("throws on failed request without json body", async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      statusText: "Server Error",
-      json: async () => {
-        throw new Error("not json");
-      },
-    } as Response);
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("<html>not json</html>", {
+        status: 500,
+        statusText: "Server Error",
+      })
+    );
 
     await expect(api.listDocuments()).rejects.toThrow("Server Error");
   });
