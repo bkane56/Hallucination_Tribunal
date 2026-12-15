@@ -53,7 +53,7 @@ curl https://your-api.onrender.com/health
 curl https://your-api.onrender.com/health/ready
 ```
 
-`/health/ready` reports provider configuration and directory readiness. When using Ollama, it also reports `ollama_reachable`. Both endpoints report the application version (`2.0.1`).
+`/health/ready` reports provider configuration and directory readiness. When using Ollama, it also reports `ollama_reachable`. Both endpoints report the application version (`2.0.2`).
 
 ---
 
@@ -300,8 +300,8 @@ Measurable expectations, defined before the live evaluation. Budget and limits b
 
 | Check | Expectation |
 | --- | --- |
-| `GET /health` | 200, `status` is `ok`, `version` is `2.0.1` |
-| `GET /health/ready` | 200, `status` is `ready`, `version` is `2.0.1`, `directories_ready` true, providers as configured |
+| `GET /health` | 200, `status` is `ok`, `version` is `2.0.2` |
+| `GET /health/ready` | 200, `status` is `ready`, `version` is `2.0.2`, `directories_ready` true, providers as configured |
 | Cold start | The first request after idle may take about 60 s on the free tier. **Record cold-start latency separately** and do not count it against the warm target |
 | UI | Loads from the production Vercel URL and the browser calls the Render API (no `localhost` calls) |
 | Existing stored result | `GET /tribunal/results/{id}` for a pre-release result returns 200 with unchanged content |
@@ -313,7 +313,7 @@ Measurable expectations, defined before the live evaluation. Budget and limits b
 | Bounded correction | One successful bounded correction (`validated_after_correction`, at most one pass per stage) is **not** by itself a smoke-test failure. More than the documented pass limit is |
 | Cost budget | USD 0.50 for the single confirmatory evaluation. This is a budget the operator checks against the provider usage dashboard after the run. **It is not an enforced ceiling:** the application has no spend cap and the OpenAI key limits are external. To bound exposure, run one question only, and set a hard project spend limit in the OpenAI dashboard before the run if an enforced ceiling is required |
 
-Stop and roll back if `/health` or `/health/ready` fail after the cold-start allowance, if the version is not `2.0.1`, if a stored result fails to load, or if the confirmatory question exceeds 13 logical calls or the warm latency target without an explanation. Do not repeat a live evaluation without separate authorization.
+Stop and roll back if `/health` or `/health/ready` fail after the cold-start allowance, if the version is not `2.0.2`, if a stored result fails to load, or if the confirmatory question exceeds 13 logical calls or the warm latency target without an explanation. Do not repeat a live evaluation without separate authorization.
 
 ---
 
@@ -321,7 +321,7 @@ Stop and roll back if `/health` or `/health/ready` fail after the cold-start all
 
 - [ ] Render API **Root Directory** = `apps/api`, disk at `/app/data`
 - [ ] Render env: `OPENAI_API_KEY`, `LLM_PROVIDER=openai`, `EMBEDDING_PROVIDER=openai`, `TRIBUNAL_INDEPENDENT_RETRIEVAL=true`, CORS origins
-- [ ] `GET /health` and `/health/ready` return 200 with version `2.0.1`
+- [ ] `GET /health` and `/health/ready` return 200 with version `2.0.2`
 - [ ] Vercel `NEXT_PUBLIC_BACKEND_URL` = Render public URL
 - [ ] Corpus import + tribunal question works end-to-end
 - [ ] Rollback checkpoint recorded (previous deploy identifiers, disk snapshot)
@@ -337,3 +337,14 @@ V2.0.1 changes claim extraction correction behavior only (see [release-notes-v2.
 - **Tags:** the annotated tag `v2.0.0` points to `0de7764` and, at the time of writing, exists only in the local clone. It must not be moved. Pushing it and creating any `v2.0.1` tag or release are separate owner-authorized steps.
 - **Post-deploy check:** `GET /health` and `/health/ready` report `2.0.1`. One authorized confirmatory question is optional. It follows the same limits as the V2.0.0 smoke test (at most 13 logical LLM calls, which a failing extraction keeps at 5).
 - **Where the change shows up:** structured logs gain a counts-only `claim_extraction_attempt_summary` event per extraction attempt. Rejected claim text, rejected words, and rationale are never logged.
+
+---
+
+## V2.0.2 patch release and rollback
+
+V2.0.2 changes Final Revision correction behavior only (see [release-notes-v2.0.2.md](release-notes-v2.0.2.md)). There are no schema, API, storage, configuration or dependency changes, and no new environment variables.
+
+- **Rollback anchor:** V2.0.1 is the merge commit `bb61e21` on `main` (tree identical to `bacfe36`). To roll back, redeploy that commit on Render. V2.0.0 remains available at `0de7764`. Stored results created by V2.0.2 load unchanged on earlier versions because the stored shape is identical.
+- **Tags:** the annotated tag `v2.0.0` points to `0de7764` and must not be moved. No `v2.0.1` tag exists. Creating a `v2.0.2` tag or release is a separate owner-authorized step.
+- **Post-deploy check:** `GET /health` and `/health/ready` report `2.0.2`. One authorized confirmatory question is optional and follows the same limits as the V2.0.0 smoke test (at most 13 logical LLM calls; a revision that fails after its correction accounts for 6 of them).
+- **Where the change shows up:** structured logs gain a counts-only `revision_validation_attempt_summary` event per revision attempt. Revised claim text, rationale, evidence and identifiers are never logged.

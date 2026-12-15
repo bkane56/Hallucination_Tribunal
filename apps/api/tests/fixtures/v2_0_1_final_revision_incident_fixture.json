@@ -1,0 +1,41 @@
+{
+  "fixture_kind": "v2_0_1_production_final_revision_incident_observed_facts",
+  "provenance": {
+    "observed_facts": "Result id, correlation id, question, claim counts, score, extraction outcome and the three revision messages were reported by the project owner from the V2.0.1 production UI and Render logs and are copied here verbatim. They were not exported from the stored result and are not byte-verified.",
+    "production_baseline": "bb61e21e9a4a8b3a179173ae1545a955f753677e (merge of PR 2, tree identical to bacfe36)",
+    "unavailable": "The docket claim texts and verdict assignments, the claim-to-chunk links, the revision drafts (initial and correction), the revised claim texts, the raw assessor payloads (including the submitted docket_claim_ids), and which attempt produced each message were not recorded. Production dev diagnostics are disabled by design.",
+    "synthetic_model_outputs": "Every model response in tests that use this fixture is scripted and synthetic. Tests reproduce the failure CONDITIONS (an assertion with no single primary docket claim, a relationship between claims that is contradicted, and a failed bounded correction). They are not an exact replay of the incident.",
+    "sanitization": "Contains no document text, no evidence text and no model output."
+  },
+  "result_id": "a89eab62-b628-4363-9441-53f40227f190",
+  "correlation_id": "d6aeeb0d-5143-4f17-a9a2-875c72614074",
+  "question": "According to Pink_Floyd.pdf, what role did Syd Barrett play in Pink Floyd's early history? Support your answer with citations from the document.",
+  "observed_summary": {
+    "claims_reviewed": 8,
+    "supported": 6,
+    "partially_supported": 2,
+    "claim_support_score_percent": 90,
+    "claim_extraction": {
+      "succeeded_on_initial_attempt": true,
+      "expansion_rejections": 1,
+      "correction_attempts": 0
+    },
+    "revision": {
+      "failed_after_one_bounded_correction": true
+    }
+  },
+  "observed_revision_messages": [
+    {
+      "code": "REVISION_INCONCLUSIVE",
+      "message": "supported_by_evidence requires exactly one valid primary docket_claim_id for revised_claim_id=f53cbb84-29f4-48bd-83d2-eccf8e871413"
+    },
+    {
+      "code": "REVISION_INCONCLUSIVE",
+      "message": "revised claim a840f009-fcc7-4f79-a51d-eb809c00b645 received contradicted_by_evidence. The explanation identifies an unsupported connection between Barrett's sonic effects and early bookings."
+    },
+    {
+      "code": "REVISION_VALIDATION_FALLBACK",
+      "message": "after bounded correction"
+    }
+  ]
+}

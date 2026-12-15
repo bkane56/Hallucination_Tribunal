@@ -17,6 +17,7 @@ from hallucination_tribunal.tribunal.abstention import (
     is_application_canonical_abstention,
     is_pure_abstention,
 )
+from hallucination_tribunal.constants.revision_feedback import RevisionFeedbackKind
 from hallucination_tribunal.tribunal.agents import extract_claims
 from hallucination_tribunal.tribunal.claim_extraction import (
     extract_and_validate_witness_claims,
@@ -31,6 +32,7 @@ from hallucination_tribunal.tribunal.revision import (
     build_revision_user_content,
 )
 from hallucination_tribunal.models.domain import JudgeVerdict
+from hallucination_tribunal.tribunal.revision_feedback import RevisionFeedbackRecord
 
 
 def test_pure_abstention_forms_are_recognized_exactly():
@@ -360,7 +362,7 @@ def test_revision_prompt_distinguishes_claim_and_chunk_identifiers():
     )
     correction = build_correction_user_content(
         prior_answer="Approval is required.",
-        problems=["invalid citation"],
+        feedback=[RevisionFeedbackRecord(kind=RevisionFeedbackKind.CITATION_INVALID)],
         claims=claims,
         verdicts=verdicts,
         evidence_block=pack.evidence_block,

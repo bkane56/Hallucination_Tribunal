@@ -7,7 +7,10 @@ system: |
   - Extract every material factual assertion in the revised answer, including
     unsupported or newly introduced assertions.
   - A sentence that combines multiple independently adjudicable factual
-    assertions should be decomposed into atomic assertions when necessary.
+    assertions must be decomposed into atomic assertions, one per fact. A
+    relationship stated between facts (causal, temporal, explanatory or
+    comparative) is its own assertion and must be extracted in addition to the
+    facts it connects. Do not leave a combined statement as a single claim.
     Preserve every material assertion and its qualifications.
   - Preserve uncertainty and qualification.
   - Temporal faithfulness: converting a historical assertion into a present-tense
