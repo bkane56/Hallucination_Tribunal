@@ -28,6 +28,10 @@ With `TRIBUNAL_INDEPENDENT_RETRIEVAL=true` the Prosecutor and Judge run extra re
 
 The single claim extraction correction call receives feedback derived from the assessor (omitted assertions, flagged claim texts) and from the deterministic filters (the rejected words only). It is wrapped in the same untrusted-data fence as other model-derived content, is bounded (at most 8 items of 300 characters per section), and never includes the assessor rationale. Corrected claims are validated again by the span check, the expansion filter and the assessor, so the feedback cannot add an assertion the Witness did not make. The new `claim_extraction_attempt_summary` log event carries counts and the assessor status only, with no claim text, rejected words or rationale.
 
+## Final Revision extraction correction feedback (V2.0.3)
+
+When revised-claim originating-span or lexical-expansion filters fail, the single shared Final Revision correction budget may be spent on one extractor-directed correction against the same draft. Feedback reuses the Witness correction bounds (at most 8 items of 300 characters, fenced, framing tokens escaped) with wording that refers to the revised answer. Assessor rationale is never forwarded. The new `revision_extraction_attempt_summary` log event carries counts only.
+
 ## Final Revision correction feedback (V2.0.2)
 
 The single Final Revision correction call receives typed validation feedback: a system-authored instruction per failure kind (outside the fence) and the bounded text of the revised assertions concerned, wrapped in the same untrusted-data fence as other model-derived content (at most 8 items of 300 characters per complete item, framing tokens escaped). The assessor rationale, identifiers and raw error messages are never forwarded. The feedback cannot change what is accepted: every redraft is re-extracted and re-assessed and must still map to exactly one valid docket claim with authorized, claim-linked evidence. The new `revision_validation_attempt_summary` log event carries counts only, with no claim text, rationale, evidence or identifiers.

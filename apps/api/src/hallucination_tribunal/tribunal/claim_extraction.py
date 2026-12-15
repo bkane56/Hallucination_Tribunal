@@ -24,6 +24,9 @@ from hallucination_tribunal.constants.tribunal import (
     CORRECTION_FEEDBACK_OMITTED_HEADING,
     CORRECTION_FEEDBACK_ORIGIN_NOTE,
     CORRECTION_FEEDBACK_UNFAITHFUL_HEADING,
+    REVISION_CORRECTION_FEEDBACK_EMPTY_NOTE,
+    REVISION_CORRECTION_FEEDBACK_EXPANSION_HEADING,
+    REVISION_CORRECTION_FEEDBACK_ORIGIN_NOTE,
     CURLY_APOSTROPHES,
     MAX_CLAIM_EXTRACTION_CORRECTION_PASSES,
     MAX_CORRECTION_FEEDBACK_ITEM_CHARS,
@@ -610,6 +613,53 @@ def build_correction_feedback(
 
     return "\n\n".join(sections)
 
+
+
+
+def build_revision_extraction_correction_feedback(
+    *,
+    rejections: list[ClaimRejection],
+    empty_extraction: bool = False,
+) -> str:
+    """Bounded, untrusted feedback for one revised-answer extractor correction.
+
+    Same bounds and fencing contract as Witness correction feedback, with wording
+    that refers to the revised answer. Assessor rationale is never included.
+    """
+    sections: list[str] = []
+    full_tokens = sorted(
+        {
+            token
+            for rejection in rejections
+            if rejection.reason == CLAIM_REJECTION_LEXICAL_EXPANSION
+            for token in rejection.novel_tokens
+        }
+    )
+    # Bound the complete rendered line (bullet prefix included) to the item limit.
+    item_prefix = "- "
+    item_room = max(0, MAX_CORRECTION_FEEDBACK_ITEM_CHARS - len(item_prefix))
+    rejected_words = list(
+        dict.fromkeys(t[:item_room] for t in full_tokens)
+    )[:MAX_CORRECTION_FEEDBACK_ITEMS]
+    if rejected_words:
+        sections.append(
+            "\n".join(
+                [
+                    REVISION_CORRECTION_FEEDBACK_EXPANSION_HEADING,
+                    *(f"{item_prefix}{w}" for w in rejected_words),
+                ]
+            )
+        )
+    invalid_origin = sum(
+        1 for r in rejections if r.reason == CLAIM_REJECTION_ORIGINATING_SPAN_INVALID
+    )
+    if invalid_origin:
+        sections.append(
+            f"{invalid_origin} {REVISION_CORRECTION_FEEDBACK_ORIGIN_NOTE}"
+        )
+    if empty_extraction and not sections:
+        sections.append(REVISION_CORRECTION_FEEDBACK_EMPTY_NOTE)
+    return "\n\n".join(sections)
 
 def _finalize_success_warnings(
     warnings: list[ValidationWarning],

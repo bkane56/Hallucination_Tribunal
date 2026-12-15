@@ -51,6 +51,24 @@ CORRECTION_FEEDBACK_ORIGIN_NOTE = (
     "claim(s) were dropped because extracted_from_sentence was not a verbatim "
     "contiguous span of the Witness answer. Copy the span exactly."
 )
+
+# V2.0.3: revision extractor correction uses the same bounds as Witness feedback, with
+# wording that refers to the revised answer (not the Witness answer).
+REVISION_CORRECTION_FEEDBACK_EXPANSION_HEADING = (
+    "A deterministic check dropped claims whose claim_text used words that do not "
+    "appear in the revised answer. Restate those assertions using the revised "
+    "answer's own word forms instead of these words:"
+)
+REVISION_CORRECTION_FEEDBACK_ORIGIN_NOTE = (
+    "claim(s) were dropped because extracted_from_sentence was not a verbatim "
+    "contiguous span of the revised answer. Copy a contiguous span exactly, or "
+    "reuse the whole compound sentence as the span for each atomic claim."
+)
+REVISION_CORRECTION_FEEDBACK_EMPTY_NOTE = (
+    "No usable claims were extracted from the revised answer. Extract every "
+    "material factual assertion using the revised answer's own words and a "
+    "verbatim contiguous extracted_from_sentence."
+)
 CORRECTION_FEEDBACK_UNFAITHFUL_HEADING = (
     "The faithfulness assessor flagged these earlier claims as altered or invented. "
     "Do not repeat them; restate only what the Witness answer says:"

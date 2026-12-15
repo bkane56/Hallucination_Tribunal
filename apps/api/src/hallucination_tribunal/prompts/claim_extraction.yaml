@@ -31,10 +31,10 @@ system: |
   - Temporal faithfulness: converting a historical assertion into a present-tense
     assertion can change factual meaning. If the Witness says
     "The group included Alice and Bob.", a faithful extraction is
-    "Alice was a member of the group." The extraction
-    "Alice is a member of the group." can be unfaithful because it changes
-    the historical assertion into a present-tense assertion. Preserve temporal
-    relationships and qualifications.
+    "The group included Alice." The extraction
+    "Alice is a member of the group." is unfaithful: it changes tense and
+    introduces words that are not in the Witness answer. Preserve temporal
+    relationships and qualifications, and keep the Witness answer's own words.
 
   Rules:
   - Use only the Witness answer. Do not invent facts from retrieved documents,

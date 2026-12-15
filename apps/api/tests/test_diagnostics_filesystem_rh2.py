@@ -575,12 +575,12 @@ async def test_extraction_caller_isolates_a_storage_failure(insecure_dir):
         }
 
     warnings: list[ValidationWarning] = []
-    claims = await extract_claims_from_revised_answer(
+    claims = (await extract_claims_from_revised_answer(
         "Approval is required.",
         call_llm=call_llm,
         correlation_id="33333333-3333-3333-3333-333333333333",
         collect_warnings=warnings,
-    )
+    )).claims
     assert len(claims) == 1
     assert any(w.code == "DIAGNOSTICS_WRITE_FAILED" for w in warnings)
     assert list(insecure_dir.iterdir()) == []

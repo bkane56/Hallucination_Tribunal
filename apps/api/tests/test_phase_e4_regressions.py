@@ -319,10 +319,10 @@ async def test_lt07_revision_extraction_answer_only():
             ]
         }
 
-    claims = await extract_claims_from_revised_answer(
+    claims = (await extract_claims_from_revised_answer(
         "Approval is required.",
         call_llm=call_llm,
-    )
+    )).claims
     assert len(claims) == 1
 
 

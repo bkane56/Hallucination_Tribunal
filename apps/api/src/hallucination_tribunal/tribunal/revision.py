@@ -24,9 +24,12 @@ from hallucination_tribunal.constants.revision_feedback import (
     RevisionFeedbackKind,
 )
 from hallucination_tribunal.constants.tribunal import (
+    CORRECTION_FEEDBACK_LABEL,
     EXTRACTION_COVERAGE_ACCEPTABLE,
     EXTRACTION_COVERAGE_INCONCLUSIVE,
     EXTRACTION_COVERAGE_STATUSES,
+    CLAIM_REJECTION_LEXICAL_EXPANSION,
+    CLAIM_REJECTION_ORIGINATING_SPAN_INVALID,
     MAX_EVIDENCE_CHARS_PER_AGENT,
     MAX_REVISION_CORRECTION_PASSES,
     SEMANTIC_ACCEPTABLE_OUTCOMES,
@@ -66,6 +69,7 @@ from hallucination_tribunal.tribunal.validation_logging import (
     log_correction_outcome,
     log_correction_started,
     log_revision_attempt_summary,
+    log_revision_extraction_attempt_summary,
 )
 from hallucination_tribunal.tribunal.revision_feedback import (
     RevisionFeedbackRecord,
@@ -207,6 +211,10 @@ class RevisionOutcome:
     used_validated_draft: bool = False
     semantic_assessment_calls: int = 0
     authorized_chunk_ids: list[str] = field(default_factory=list)
+    # Internal metric only (V2.0.3). Separate from reviser generation_passes.
+    extractor_correction_attempts: int = 0
+    # Which shared correction budget slot was consumed: None, "extractor", or "reviser".
+    correction_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1859,35 +1867,59 @@ def parse_revision_llm_payload(data: Any) -> tuple[str | None, Any, str | None]:
     return answer.strip(), data.get("citation_chunk_ids", []), None
 
 
+
+@dataclass
+class RevisedClaimExtractionResult:
+    """Outcome of revised-answer claim extraction (V2.0.3).
+
+    ``ok`` is True only when the kept batch is complete (no filter drops). An
+    empty kept list is ok when the draft is the insufficient-evidence-only answer.
+    ``extractor_correction_attempts`` is 0 or 1. ``operational_failure`` is True
+    when a provider/runtime error aborted extraction (including mid-correction).
+    Public API schemas are unchanged.
+    """
+
+    claims: list[Claim]
+    warnings: list[ValidationWarning] = field(default_factory=list)
+    logical_llm_calls: int = 0
+    extractor_correction_attempts: int = 0
+    batch_rejected: bool = False
+    ok: bool = True
+    correction_outcome: str = "not_applicable"
+    operational_failure: bool = False
+
+
 async def extract_claims_from_revised_answer(
     answer_text: str,
     *,
     call_llm,
     correlation_id: str | None = None,
     collect_warnings: list[ValidationWarning] | None = None,
-) -> list[Claim]:
-    """Extract claims from the revised answer only (E.4.5 / E.4.1 M2).
+    allow_correction: bool = False,
+) -> RevisedClaimExtractionResult:
+    """Extract claims from the revised answer only (E.4.5 / E.4.1 M2 / V2.0.3).
 
-    Does not supply evidence bodies to the extractor. Applies the same
-    originating-span and expansion filters used for Witness extraction.
-    Diagnostics may capture draft/extraction artifacts when authorized.
-    Diagnostic write failures never abort extraction.
+    Applies the same originating-span and expansion filters used for Witness
+    extraction. When ``allow_correction`` is True and the initial attempt fails
+    those filters (or returns empty for a nonempty factual draft), exactly one
+    extractor-directed correction is attempted against the same draft, using
+    bounded rejection feedback. Filters are reapplied unchanged. Partial batches
+    are never published.
     """
     from hallucination_tribunal.core.providers.ollama_llm import get_llm_provider
     from hallucination_tribunal.tribunal import diagnostics as diag
     from hallucination_tribunal.tribunal.claim_extraction import (
+        ClaimRejection,
         apply_deterministic_claim_filters,
+        build_revision_extraction_correction_feedback,
         parse_claims_from_payload,
     )
 
     schema = load_prompt("revision_claim_extraction")["output_schema"]
-    user_content = (
-        "Instructions: Extract claims from the revised answer data only. "
-        "Do not invent facts from other context.\n\n"
-        f"{fence_untrusted('revised_final_answer', answer_text)}"
-    )
-    parse_error: str | None = None
-    data: Any = None
+    logical_calls = 0
+    all_warnings: list[ValidationWarning] = []
+    extractor_correction_attempts = 0
+    correction_outcome = "not_applicable"
 
     def _maybe_record_diagnostic(
         *,
@@ -1925,49 +1957,62 @@ async def extract_claims_from_revised_answer(
                 error_type=type(diag_exc).__name__,
                 correlation_id=correlation_id,
             )
-            if collect_warnings is not None:
-                from hallucination_tribunal.constants.tribunal import (
-                    WARNING_DIAGNOSTICS_WRITE_FAILED,
-                )
+            from hallucination_tribunal.constants.tribunal import (
+                WARNING_DIAGNOSTICS_WRITE_FAILED,
+            )
 
-                collect_warnings.append(
-                    ValidationWarning(
-                        code=WARNING_DIAGNOSTICS_WRITE_FAILED,
-                        message=(
-                            "Optional diagnostic artifact write failed; "
-                            "tribunal outcome unchanged"
-                        ),
-                    )
+            all_warnings.append(
+                ValidationWarning(
+                    code=WARNING_DIAGNOSTICS_WRITE_FAILED,
+                    message=(
+                        "Optional diagnostic artifact write failed; "
+                        "tribunal outcome unchanged"
+                    ),
                 )
+            )
 
-    try:
-        data = await call_llm("revision_claim_extraction", user_content, schema)
-    except Exception as exc:  # noqa: BLE001 - capture for diagnostics then re-raise
-        parse_error = f"{type(exc).__name__}: {exc}"
-        _maybe_record_diagnostic(
-            extraction_response=None,
-            validation_outcome="REVISION_EXTRACTION_PROVIDER_ERROR",
-            warning_codes=[WARNING_REVISION_EMPTY_EXTRACTION],
-            err=parse_error,
+    async def _one_attempt(
+        *,
+        attempt: str,
+        feedback: str | None,
+        correction_outcome_for_log: str | None,
+    ) -> tuple[list[Claim], list[ClaimRejection], bool, int, int, int]:
+        nonlocal logical_calls
+        user_content = (
+            "Instructions: Extract claims from the revised answer data only. "
+            "Do not invent facts from other context.\n\n"
+            f"{fence_untrusted('revised_final_answer', answer_text)}"
         )
-        raise
-
-    raw_claims = parse_claims_from_payload(data if isinstance(data, dict) else {})
-    filter_warnings: list[ValidationWarning] = []
-    claims = apply_deterministic_claim_filters(
-        raw_claims,
-        answer_text,
-        warnings=filter_warnings,
-        origin_code=WARNING_REVISION_INCOMPLETE_EXTRACTION,
-        expansion_code=WARNING_REVISION_NEW_CLAIM,
-    )
-    if collect_warnings is not None:
-        collect_warnings.extend(filter_warnings)
-    # Do not silently publish a partial extraction that dropped invented/invalid
-    # claims while allowing the remaining subset to pass as complete.
-    if raw_claims and len(claims) < len(raw_claims):
-        if collect_warnings is not None:
-            collect_warnings.append(
+        if feedback:
+            user_content += (
+                f"\n\n{fence_untrusted(CORRECTION_FEEDBACK_LABEL, feedback)}"
+            )
+        data = await call_llm("revision_claim_extraction", user_content, schema)
+        logical_calls += 1
+        raw_claims = parse_claims_from_payload(data if isinstance(data, dict) else {})
+        filter_warnings: list[ValidationWarning] = []
+        rejections: list[ClaimRejection] = []
+        kept = apply_deterministic_claim_filters(
+            raw_claims,
+            answer_text,
+            warnings=filter_warnings,
+            origin_code=WARNING_REVISION_INCOMPLETE_EXTRACTION,
+            expansion_code=WARNING_REVISION_NEW_CLAIM,
+            diagnostic_attempt=attempt,
+            rejections=rejections,
+        )
+        all_warnings.extend(filter_warnings)
+        rejected_origin = sum(
+            1
+            for r in rejections
+            if r.reason == CLAIM_REJECTION_ORIGINATING_SPAN_INVALID
+        )
+        rejected_expansion = sum(
+            1 for r in rejections if r.reason == CLAIM_REJECTION_LEXICAL_EXPANSION
+        )
+        batch_rejected = bool(raw_claims) and len(kept) < len(raw_claims)
+        if batch_rejected:
+            all_warnings.append(
                 ValidationWarning(
                     code=WARNING_REVISION_INCOMPLETE_EXTRACTION,
                     message=(
@@ -1977,17 +2022,219 @@ async def extract_claims_from_revised_answer(
                     ),
                 )
             )
-        claims = []
+            kept = []
+        empty_factual = (
+            not kept
+            and not batch_rejected
+            and not is_insufficient_evidence_only_answer(answer_text)
+            and bool((answer_text or "").strip())
+        )
+        if correction_outcome_for_log is not None:
+            outcome = correction_outcome_for_log
+            if attempt == "extractor_correction":
+                outcome = (
+                    "failed" if (batch_rejected or empty_factual) else "succeeded"
+                )
+            log_revision_extraction_attempt_summary(
+                attempt=attempt,
+                raw_claim_count=len(raw_claims),
+                accepted_claim_count=0 if batch_rejected else len(kept),
+                rejected_origin_invalid=rejected_origin,
+                rejected_lexical_expansion=rejected_expansion,
+                batch_rejected=batch_rejected,
+                correction_outcome=outcome,
+            )
+        _maybe_record_diagnostic(
+            extraction_response=data,
+            validation_outcome=(
+                "ok"
+                if kept or (not raw_claims and not batch_rejected)
+                else "REVISION_EMPTY_EXTRACTION"
+            ),
+            warning_codes=(
+                [WARNING_REVISION_EMPTY_EXTRACTION]
+                if not kept and not (
+                    not raw_claims and is_insufficient_evidence_only_answer(answer_text)
+                )
+                else []
+            ),
+            err=None,
+        )
+        return (
+            kept,
+            rejections,
+            batch_rejected,
+            len(raw_claims),
+            rejected_origin,
+            rejected_expansion,
+        )
 
-    _maybe_record_diagnostic(
-        extraction_response=data,
-        validation_outcome="ok" if claims else "REVISION_EMPTY_EXTRACTION",
-        warning_codes=(
-            [WARNING_REVISION_EMPTY_EXTRACTION] if not claims else []
-        ),
-        err=parse_error,
+    def _operational_failure_result(
+        *,
+        extractor_attempts: int,
+        correction_outcome_value: str,
+    ) -> RevisedClaimExtractionResult:
+        if collect_warnings is not None:
+            collect_warnings.extend(all_warnings)
+        return RevisedClaimExtractionResult(
+            claims=[],
+            warnings=all_warnings,
+            logical_llm_calls=logical_calls,
+            extractor_correction_attempts=extractor_attempts,
+            batch_rejected=False,
+            ok=False,
+            correction_outcome=correction_outcome_value,
+            operational_failure=True,
+        )
+
+    try:
+        # Defer initial attempt telemetry until needs_correction is known so
+        # successful extraction logs not_applicable and blocked correction logs
+        # not_attempted (never the reverse).
+        kept, rejections, batch_rejected, raw_count, rejected_origin, rejected_expansion = (
+            await _one_attempt(
+                attempt="initial",
+                feedback=None,
+                correction_outcome_for_log=None,
+            )
+        )
+    except REVISION_OPERATIONAL_ERRORS as exc:
+        _maybe_record_diagnostic(
+            extraction_response=None,
+            validation_outcome="REVISION_EXTRACTION_PROVIDER_ERROR",
+            warning_codes=[WARNING_REVISION_EMPTY_EXTRACTION],
+            err=f"{type(exc).__name__}: {exc}",
+        )
+        return _operational_failure_result(
+            extractor_attempts=0,
+            correction_outcome_value="not_applicable",
+        )
+    except Exception as exc:  # noqa: BLE001 - diagnostics then propagate unexpected
+        _maybe_record_diagnostic(
+            extraction_response=None,
+            validation_outcome="REVISION_EXTRACTION_PROVIDER_ERROR",
+            warning_codes=[WARNING_REVISION_EMPTY_EXTRACTION],
+            err=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+
+    empty_when_factual = (
+        not kept
+        and not batch_rejected
+        and not is_insufficient_evidence_only_answer(answer_text)
+        and bool((answer_text or "").strip())
     )
-    return claims
+    needs_correction = batch_rejected or empty_when_factual
+
+    if needs_correction and not allow_correction:
+        correction_outcome = "not_attempted"
+    else:
+        correction_outcome = "not_applicable"
+    log_revision_extraction_attempt_summary(
+        attempt="initial",
+        raw_claim_count=raw_count,
+        accepted_claim_count=0 if batch_rejected else len(kept),
+        rejected_origin_invalid=rejected_origin,
+        rejected_lexical_expansion=rejected_expansion,
+        batch_rejected=batch_rejected,
+        correction_outcome=correction_outcome,
+    )
+
+    if needs_correction and allow_correction:
+        extractor_correction_attempts = 1
+        feedback = build_revision_extraction_correction_feedback(
+            rejections=rejections,
+            empty_extraction=empty_when_factual and not rejections,
+        )
+        log_correction_started(
+            stage="revision_extraction",
+            attempt=1,
+            reason="revision_extraction_filter_failed",
+            affected_claim_count=raw_count,
+        )
+        started = time.perf_counter()
+        try:
+            kept, rejections, batch_rejected, raw_count, _, _ = await _one_attempt(
+                attempt="extractor_correction",
+                feedback=feedback,
+                correction_outcome_for_log="not_applicable",
+            )
+        except REVISION_OPERATIONAL_ERRORS as exc:
+            _maybe_record_diagnostic(
+                extraction_response=None,
+                validation_outcome="REVISION_EXTRACTION_PROVIDER_ERROR",
+                warning_codes=[WARNING_REVISION_EMPTY_EXTRACTION],
+                err=f"{type(exc).__name__}: {exc}",
+            )
+            log_correction_outcome(
+                stage="revision_extraction",
+                attempt=1,
+                reason="revision_extraction_filter_failed",
+                succeeded=False,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                affected_claim_count=raw_count,
+                unresolved_issue_count=1,
+            )
+            return _operational_failure_result(
+                extractor_attempts=1,
+                correction_outcome_value="failed",
+            )
+        except Exception as exc:  # noqa: BLE001 - diagnostics then propagate unexpected
+            _maybe_record_diagnostic(
+                extraction_response=None,
+                validation_outcome="REVISION_EXTRACTION_PROVIDER_ERROR",
+                warning_codes=[WARNING_REVISION_EMPTY_EXTRACTION],
+                err=f"{type(exc).__name__}: {exc}",
+            )
+            log_correction_outcome(
+                stage="revision_extraction",
+                attempt=1,
+                reason="revision_extraction_filter_failed",
+                succeeded=False,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                affected_claim_count=raw_count,
+                unresolved_issue_count=1,
+            )
+            if collect_warnings is not None:
+                collect_warnings.extend(all_warnings)
+            raise
+        empty_when_factual = (
+            not kept
+            and not batch_rejected
+            and not is_insufficient_evidence_only_answer(answer_text)
+            and bool((answer_text or "").strip())
+        )
+        succeeded = not batch_rejected and not empty_when_factual
+        correction_outcome = "succeeded" if succeeded else "failed"
+        log_correction_outcome(
+            stage="revision_extraction",
+            attempt=1,
+            reason="revision_extraction_filter_failed",
+            succeeded=succeeded,
+            duration_ms=(time.perf_counter() - started) * 1000,
+            affected_claim_count=raw_count,
+            unresolved_issue_count=0 if succeeded else 1,
+        )
+
+    ok = not batch_rejected and not (
+        not kept
+        and not is_insufficient_evidence_only_answer(answer_text)
+        and bool((answer_text or "").strip())
+    )
+    if collect_warnings is not None:
+        collect_warnings.extend(all_warnings)
+    return RevisedClaimExtractionResult(
+        claims=kept if ok else [],
+        warnings=all_warnings,
+        logical_llm_calls=logical_calls,
+        extractor_correction_attempts=extractor_correction_attempts,
+        batch_rejected=batch_rejected,
+        ok=ok,
+        correction_outcome=correction_outcome,
+        operational_failure=False,
+    )
+
+
 
 
 def finalize_revision_warnings(
@@ -2137,26 +2384,30 @@ async def run_grounded_revision(
             generation_passes=0,
             used_fallback=True,
             authorized_chunk_ids=pack_chunk_ids,
+            extractor_correction_attempts=0,
+            correction_kind=None,
         )
 
     generation_passes = 0
     semantic_calls = 0
+    extractor_correction_attempts = 0
+    correction_kind: str | None = None
+    extraction_operational_failure = False
+    extraction_failed_closed = False
     current_answer: str | None = None
     current_problems: list[str] = []
     current_feedback: list[RevisionFeedbackRecord] = []
 
-    async def _validate_draft(answer: str, cites: Any) -> RevisionValidationResult:
+    async def _validate_after_extraction(
+        answer: str,
+        cites: Any,
+        extracted_claims: list[Claim],
+    ) -> RevisionValidationResult:
         nonlocal semantic_calls
-        extracted = await extract_claims_from_revised_answer(
-            answer,
-            call_llm=call_llm,
-            correlation_id=correlation_id,
-            collect_warnings=warnings,
-        )
         result, calls = await validate_revised_answer(
             final_answer=answer,
             citation_chunk_ids=cites,
-            extracted_claims=extracted,
+            extracted_claims=extracted_claims,
             docket_claims=claims,
             verdicts=verdicts,
             evidence_pack=pack,
@@ -2172,6 +2423,26 @@ async def run_grounded_revision(
             feedback_kind_counts=feedback_kind_counts(result.feedback),
         )
         return result
+
+    def _extraction_failure_result() -> RevisionValidationResult:
+        msg = (
+            "Revised-answer claim extraction failed closed; "
+            "validation is inconclusive"
+        )
+        return RevisionValidationResult(
+            ok=False,
+            problems=[msg],
+            warnings=[
+                ValidationWarning(
+                    code=WARNING_REVISION_EMPTY_EXTRACTION,
+                    message=msg,
+                )
+            ],
+            feedback=[
+                RevisionFeedbackRecord(kind=RevisionFeedbackKind.EXTRACTION_INCOMPLETE)
+            ],
+            factual_claims=[],
+        )
 
     # Initial revision pass.
     try:
@@ -2195,36 +2466,87 @@ async def run_grounded_revision(
             current_answer = None
         else:
             current_answer = answer
-            try:
-                validation = await _validate_draft(answer, cites)
-            except operational_errors as exc:
+            allow_extractor = (
+                max(0, int(max_correction_passes)) > 0 and correction_kind is None
+            )
+            extraction = await extract_claims_from_revised_answer(
+                answer,
+                call_llm=call_llm,
+                correlation_id=correlation_id,
+                collect_warnings=warnings,
+                allow_correction=allow_extractor,
+            )
+            extractor_correction_attempts = extraction.extractor_correction_attempts
+
+            # Record extractor budget consumption as soon as a correction attempt
+            # began, including when the correction provider call fails operationally.
+            # Initial provider failure (attempts == 0) must not invent a correction.
+            if extraction.extractor_correction_attempts:
+                correction_kind = "extractor"
+
+            if extraction.operational_failure:
+                extraction_operational_failure = True
+                extraction_failed_closed = True
                 current_problems = [
-                    f"Claim extraction failed during revision validation: "
-                    f"{type(exc).__name__}"
+                    "Claim extraction failed during revision validation: "
+                    "provider or runtime error"
                 ]
                 current_feedback = [
                     RevisionFeedbackRecord(kind=RevisionFeedbackKind.OTHER)
                 ]
-                validation = None
-
-            if validation is not None:
+            elif not extraction.ok:
+                # Typed fail-closed: never hand extraction defects to the reviser.
+                extraction_failed_closed = True
+                validation = _extraction_failure_result()
                 warnings.extend(validation.warnings)
-                if validation.ok:
-                    warnings = finalize_revision_warnings(
-                        warnings, used_fallback=False, correction_succeeded=False
-                    )
-                    if collect_warnings is not None:
-                        collect_warnings.extend(warnings)
-                    return RevisionOutcome(
-                        final_answer=answer,
-                        warnings=warnings,
-                        generation_passes=generation_passes,
-                        used_fallback=False,
-                        semantic_assessment_calls=semantic_calls,
-                        authorized_chunk_ids=pack_chunk_ids,
-                    )
                 current_problems = list(validation.problems)
                 current_feedback = list(validation.feedback)
+            else:
+                try:
+                    validation = await _validate_after_extraction(
+                        answer, cites, extraction.claims
+                    )
+                except operational_errors as exc:
+                    current_problems = [
+                        f"Semantic assessment failed during revision "
+                        f"validation: {type(exc).__name__}"
+                    ]
+                    current_feedback = [
+                        RevisionFeedbackRecord(kind=RevisionFeedbackKind.OTHER)
+                    ]
+                    validation = None
+
+                if validation is not None:
+                    warnings.extend(validation.warnings)
+                    if validation.ok:
+                        extractor_corrected = correction_kind == "extractor"
+                        if extractor_corrected:
+                            warnings = _warnings_after_successful_correction(
+                                warnings,
+                                prior_problems=[
+                                    "Revised-answer extraction required a "
+                                    "bounded extractor correction"
+                                ],
+                            )
+                        warnings = finalize_revision_warnings(
+                            warnings,
+                            used_fallback=False,
+                            correction_succeeded=extractor_corrected,
+                        )
+                        if collect_warnings is not None:
+                            collect_warnings.extend(warnings)
+                        return RevisionOutcome(
+                            final_answer=answer,
+                            warnings=warnings,
+                            generation_passes=generation_passes,
+                            used_fallback=False,
+                            semantic_assessment_calls=semantic_calls,
+                            authorized_chunk_ids=pack_chunk_ids,
+                            extractor_correction_attempts=extractor_correction_attempts,
+                            correction_kind=correction_kind,
+                        )
+                    current_problems = list(validation.problems)
+                    current_feedback = list(validation.feedback)
     except operational_errors as exc:
         logger.warning(
             "revision_llm_failed",
@@ -2237,14 +2559,22 @@ async def run_grounded_revision(
         ]
         current_answer = None
 
-    # Bounded correction pass (default max 1).
+    # Bounded reviser correction: only when extraction succeeded initially and
+    # the shared budget is still free (never after an extractor correction).
+    # Eligibility uses typed execution state only; human-readable problem text
+    # (including assessor rationale) never gates the correction budget.
     correction_budget = max(0, int(max_correction_passes))
     prior_problems_for_audit = list(current_problems)
-    if (
+    reviser_eligible = (
         correction_budget > 0
         and current_problems
+        and current_answer is not None
+        and correction_kind is None
+        and not extraction_failed_closed
+        and not extraction_operational_failure
         and generation_passes < 1 + correction_budget
-    ):
+    )
+    if reviser_eligible:
         correction_started_at = time.perf_counter()
         log_correction_started(
             stage="revision",
@@ -2253,6 +2583,7 @@ async def run_grounded_revision(
             affected_claim_count=len(claims),
         )
         correction_succeeded = False
+        correction_kind = "reviser"
         try:
             schema = load_prompt("final_revision_correction")["output_schema"]
             user_content = build_correction_user_content(
@@ -2273,38 +2604,57 @@ async def run_grounded_revision(
             else:
                 current_answer = answer
                 try:
-                    validation = await _validate_draft(answer, cites)
-                    warnings.extend(validation.warnings)
-                    if validation.ok:
-                        # Emit CORRECTION_APPLIED only after validated acceptance.
-                        warnings = _warnings_after_successful_correction(
-                            warnings,
-                            prior_problems=prior_problems_for_audit,
+                    # Never allow extractor correction after reviser correction.
+                    extraction = await extract_claims_from_revised_answer(
+                        answer,
+                        call_llm=call_llm,
+                        correlation_id=correlation_id,
+                        collect_warnings=warnings,
+                        allow_correction=False,
+                    )
+                    if not extraction.ok:
+                        validation = _extraction_failure_result()
+                        warnings.extend(validation.warnings)
+                        current_problems = list(validation.problems)
+                    else:
+                        validation = await _validate_after_extraction(
+                            answer, cites, extraction.claims
                         )
-                        warnings = finalize_revision_warnings(
-                            warnings, used_fallback=False, correction_succeeded=True
-                        )
-                        if collect_warnings is not None:
-                            collect_warnings.extend(warnings)
-                        log_correction_outcome(
-                            stage="revision",
-                            attempt=1,
-                            reason="revision_validation_failed",
-                            succeeded=True,
-                            duration_ms=(time.perf_counter() - correction_started_at)
-                            * 1000,
-                            affected_claim_count=len(claims),
-                            unresolved_issue_count=0,
-                        )
-                        return RevisionOutcome(
-                            final_answer=answer,
-                            warnings=warnings,
-                            generation_passes=generation_passes,
-                            used_fallback=False,
-                            semantic_assessment_calls=semantic_calls,
-                            authorized_chunk_ids=pack_chunk_ids,
-                        )
-                    current_problems = list(validation.problems)
+                        warnings.extend(validation.warnings)
+                        if validation.ok:
+                            correction_succeeded = True
+                            warnings = _warnings_after_successful_correction(
+                                warnings,
+                                prior_problems=prior_problems_for_audit,
+                            )
+                            warnings = finalize_revision_warnings(
+                                warnings,
+                                used_fallback=False,
+                                correction_succeeded=True,
+                            )
+                            if collect_warnings is not None:
+                                collect_warnings.extend(warnings)
+                            log_correction_outcome(
+                                stage="revision",
+                                attempt=1,
+                                reason="revision_validation_failed",
+                                succeeded=True,
+                                duration_ms=(time.perf_counter() - correction_started_at)
+                                * 1000,
+                                affected_claim_count=len(claims),
+                                unresolved_issue_count=0,
+                            )
+                            return RevisionOutcome(
+                                final_answer=answer,
+                                warnings=warnings,
+                                generation_passes=generation_passes,
+                                used_fallback=False,
+                                semantic_assessment_calls=semantic_calls,
+                                authorized_chunk_ids=pack_chunk_ids,
+                                extractor_correction_attempts=extractor_correction_attempts,
+                                correction_kind=correction_kind,
+                            )
+                        current_problems = list(validation.problems)
                 except operational_errors as exc:
                     current_problems = [
                         f"Claim extraction failed after correction: "
@@ -2334,7 +2684,7 @@ async def run_grounded_revision(
         verdicts=verdicts,
         evidence_pack=pack,
     )
-    correction_attempted = generation_passes > 1
+    correction_attempted = generation_passes > 1 or extractor_correction_attempts > 0
     if correction_attempted:
         fallback_msg = (
             "Bounded correction was attempted but did not produce a validated "
@@ -2373,4 +2723,6 @@ async def run_grounded_revision(
         used_validated_draft=False,
         semantic_assessment_calls=semantic_calls,
         authorized_chunk_ids=pack_chunk_ids,
+        extractor_correction_attempts=extractor_correction_attempts,
+        correction_kind=correction_kind,
     )

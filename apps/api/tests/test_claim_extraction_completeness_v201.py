@@ -847,8 +847,7 @@ async def test_revision_extraction_uses_the_same_possessive_normalization():
             ("Pink Floyd had a distinctive sound.", "sound was distinctive"),
         )
 
-    claims = await extract_claims_from_revised_answer(revised_answer, call_llm=call_llm)
-
+    claims = (await extract_claims_from_revised_answer(revised_answer, call_llm=call_llm)).claims
     assert [c.claim_text for c in claims] == [
         "Barrett's guitar work was innovative.",
         "Pink Floyd had a distinctive sound.",
@@ -868,9 +867,9 @@ async def test_revision_extraction_still_rejects_new_claims_with_possessives():
         )
 
     warnings: list = []
-    claims = await extract_claims_from_revised_answer(
+    claims = (await extract_claims_from_revised_answer(
         revised_answer, call_llm=call_llm, collect_warnings=warnings
-    )
+    )).claims
 
     assert claims == []
     assert WARNING_REVISION_NEW_CLAIM in [w.code for w in warnings]

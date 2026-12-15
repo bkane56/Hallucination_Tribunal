@@ -18,7 +18,7 @@ from hallucination_tribunal.models.schemas import HealthResponse
 
 API_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = API_ROOT.parent / "web"
-RELEASE_VERSION = "2.0.2"
+RELEASE_VERSION = "2.0.3"
 LOCKED_PROJECT_NAME = "hallucination-tribunal-api"
 
 

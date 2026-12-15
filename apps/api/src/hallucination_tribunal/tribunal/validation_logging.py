@@ -325,6 +325,43 @@ def log_extraction_attempt_summary(
     _safe_call(_emit)
 
 
+
+def log_revision_extraction_attempt_summary(
+    *,
+    attempt: str,
+    raw_claim_count: int,
+    accepted_claim_count: int,
+    rejected_origin_invalid: int,
+    rejected_lexical_expansion: int,
+    batch_rejected: bool,
+    correction_outcome: str,
+) -> None:
+    """Counts-only revision extraction telemetry (V2.0.3).
+
+    ``attempt`` is ``initial`` or ``extractor_correction``.
+    ``correction_outcome`` is a closed code vocabulary:
+    ``not_applicable``, ``not_attempted``, ``succeeded``, ``failed``.
+    No claim text, rationale, evidence, or model-generated identifiers.
+    """
+
+    def _emit() -> None:
+        logger.info(
+            "revision_extraction_attempt_summary",
+            correlation_id=_correlation_id.get(),
+            tribunal_result_id=_tribunal_result_id.get(),
+            stage="revision_extraction",
+            revision_extraction_attempt=attempt,
+            raw_claim_count=raw_claim_count,
+            accepted_claim_count=accepted_claim_count,
+            rejected_origin_invalid=rejected_origin_invalid,
+            rejected_lexical_expansion=rejected_lexical_expansion,
+            batch_rejected=batch_rejected,
+            correction_outcome=correction_outcome,
+        )
+
+    _safe_call(_emit)
+
+
 def log_revision_attempt_summary(
     *,
     attempt: str,
