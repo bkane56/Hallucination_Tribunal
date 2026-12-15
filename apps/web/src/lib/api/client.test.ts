@@ -17,7 +17,7 @@ describe("api client", () => {
   it("calls health endpoint", async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
-      json: async () => ({ status: "ok", version: "0.1.0" }),
+      json: async () => ({ status: "ok", version: "2.0.0" }),
     } as Response);
 
     const result = await api.health();
@@ -111,13 +111,12 @@ describe("api client", () => {
   });
 
   it("throws on failed request without json body", async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      statusText: "Server Error",
-      json: async () => {
-        throw new Error("not json");
-      },
-    } as Response);
+    vi.mocked(fetch).mockResolvedValue(
+      new Response("<html>not json</html>", {
+        status: 500,
+        statusText: "Server Error",
+      })
+    );
 
     await expect(api.listDocuments()).rejects.toThrow("Server Error");
   });
@@ -202,5 +201,26 @@ describe("api client", () => {
         headers: { "Content-Type": "application/json" },
       })
     );
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)
+    );
+    expect(body.document_ids).toEqual(["doc-1"]);
+  });
+
+  it("omits document_ids when unrestricted and sends [] when empty", async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({ question: "q", final_answer: "a" }),
+    } as Response);
+
+    await api.askTribunal("Unrestricted?");
+    let body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)
+    );
+    expect(body).not.toHaveProperty("document_ids");
+
+    await api.askTribunal("Empty auth?", []);
+    body = JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body));
+    expect(body.document_ids).toEqual([]);
   });
 });

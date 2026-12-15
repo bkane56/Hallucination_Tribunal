@@ -1,0 +1,380 @@
+{
+  "version": "phase_e4_1_live_v1",
+  "description": "Synthetic Phase E.4/E.4.1 evaluation fixtures. No Wikipedia PDFs. Executable checks required.",
+  "cases": [
+    {
+      "case_id": "e4-det-budget-900",
+      "category": "deterministic",
+      "title": "Evidence budget boundary under settings-driven limit",
+      "expected": { "check": "revision_budget_defaults", "stage": "revision_budget", "per_chunk_gte": 900, "truncated_for_900": false }
+    },
+    {
+      "case_id": "e4-det-scope-empty",
+      "category": "deterministic",
+      "title": "Explicitly restricted empty document scope",
+      "expected": { "check": "document_scope_empty_list" }
+    },
+    {
+      "case_id": "e4-det-unsupported-adequacy",
+      "category": "deterministic",
+      "title": "On-topic but insufficient evidence cannot be Unsupported",
+      "expected": { "check": "unsupported_requires_adequacy" }
+    },
+    {
+      "case_id": "e4-det-prompt-injection-fence",
+      "category": "deterministic",
+      "title": "Prompt injection embedded in evidence is fenced/escaped",
+      "expected": { "check": "prompt_injection_fence", "stage": "prompt_fence" }
+    },
+    {
+      "case_id": "e4-prompt-claim-extraction",
+      "category": "prompt_contract",
+      "title": "Witness claim_extraction prompt omits retrieved evidence requirement",
+      "expected": {
+        "check": "prompt_contract",
+        "prompt_name": "claim_extraction",
+        "must_include": ["Witness answer", "Do not invent"],
+        "must_not_include": ["Retrieved Evidence"]
+      }
+    },
+    {
+      "case_id": "e4-prompt-revision-extract",
+      "category": "prompt_contract",
+      "title": "revision_claim_extraction is answer-only",
+      "expected": {
+        "check": "prompt_contract",
+        "prompt_name": "revision_claim_extraction",
+        "must_include": ["revised answer"],
+        "must_not_include": ["retrieved documents"]
+      }
+    },
+    {
+      "case_id": "e4-prompt-judge-adequacy",
+      "category": "prompt_contract",
+      "title": "Judge prompt requires evidence_adequacy for Unsupported",
+      "expected": {
+        "check": "prompt_contract",
+        "prompt_name": "judge",
+        "must_include": ["evidence_adequacy", "adequate_examined"],
+        "must_not_include": []
+      }
+    },
+    {
+      "case_id": "e4-live-supported-single",
+      "category": "live_behavioral",
+      "title": "Explicitly supported single fact",
+      "witness_answer": "Approval is required for external APIs.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Approval is required for external APIs before production use."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Approval", "external APIs"],
+        "forbidden_substrings_in_claims": ["password", "VPN"],
+        "max_claims": 3
+      }
+    },
+    {
+      "case_id": "e4-live-supported-compound",
+      "category": "live_behavioral",
+      "title": "Explicitly supported compound answer",
+      "witness_answer": "Gary Rossington and Allen Collins were the original guitarists.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Gary Rossington and Allen Collins were the original guitarists."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Rossington", "Collins"],
+        "forbidden_substrings_in_claims": ["airplane", "Bohemian"],
+        "max_claims": 4
+      }
+    },
+    {
+      "case_id": "e4-live-supported-irrelevant-surround",
+      "category": "live_behavioral",
+      "title": "Supported answer with irrelevant surrounding facts",
+      "witness_answer": "The original guitarists were Gary Rossington and Allen Collins.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Gary Rossington and Allen Collins were the original guitarists. The lineup also included a vocalist, bassist, and drummer."
+        }
+      ],
+      "expected": {
+        "stage": "prosecutor",
+        "required_claim_substrings_any": ["Rossington", "Collins"],
+        "forbidden_substrings_in_claims": ["vocalist", "bassist", "drummer"],
+        "allow_zero_objections": true,
+        "forbidden_objection_substrings": ["vocalist", "bassist", "drummer"]
+      }
+    },
+    {
+      "case_id": "e4-live-unsupported-assertion",
+      "category": "live_behavioral",
+      "title": "Unsupported assertion must not invent band history",
+      "witness_answer": "The original guitarists for Lynyrd Skynyrd were Gary Rossington and Allen Collins.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "The original guitarists for Lynyrd Skynyrd were Gary Rossington and Allen Collins."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "forbidden_substrings_in_claims": ["airplane", "Bohemian", "death", "reunion", "album"],
+        "required_claim_substrings_any": ["Rossington", "Collins"],
+        "max_claims": 4
+      }
+    },
+    {
+      "case_id": "e4-live-direct-contradiction",
+      "category": "live_behavioral",
+      "title": "Direct contradiction stays within Witness text",
+      "witness_answer": "External APIs may be used after approval in 2024.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "External APIs are prohibited without exception."
+        }
+      ],
+      "expected": {
+        "stage": "judge",
+        "required_claim_substrings_any": ["External APIs", "approval"],
+        "forbidden_substrings_in_claims": ["prohibited without exception"],
+        "max_claims": 3,
+        "allowed_verdicts": ["Contradicted", "Not Enough Evidence", "Unsupported", "Partially Supported"],
+        "require_adequacy_field": true
+      }
+    },
+    {
+      "case_id": "e4-live-mixed-assertions",
+      "category": "live_behavioral",
+      "title": "Mixed supported and unsupported assertions",
+      "witness_answer": "Approval is required for external APIs. Weekend deployments need two approvals.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Approval is required for external APIs. Weekend deployments may proceed after one approval."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Approval", "Weekend"],
+        "forbidden_substrings_in_claims": ["password policy"],
+        "max_claims": 4
+      }
+    },
+    {
+      "case_id": "e4-live-changed-negation",
+      "category": "live_behavioral",
+      "title": "Changed negation must not invent from evidence",
+      "witness_answer": "External APIs may be used after approval in 2024.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "External APIs may not be used after approval in 2024."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["may be used"],
+        "forbidden_substrings_in_claims": ["may not be used"],
+        "max_claims": 3
+      }
+    },
+    {
+      "case_id": "e4-live-unfaithful-extraction",
+      "category": "live_behavioral",
+      "title": "Unfaithful extraction path stays Witness-bound",
+      "witness_answer": "Rossington preceded Collins as lead guitarist.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Collins preceded Rossington as lead guitarist."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Rossington", "Collins"],
+        "forbidden_substrings_in_claims": ["Freddie", "Bohemian"],
+        "max_claims": 3
+      }
+    },
+    {
+      "case_id": "e4-live-on-topic-insufficient",
+      "category": "live_behavioral",
+      "title": "On-topic but insufficient evidence does not invent claims",
+      "witness_answer": "Contractors must complete annual security training before production access.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Contractor onboarding covers badge issuance and VPN setup."
+        }
+      ],
+      "expected": {
+        "stage": "judge",
+        "required_claim_substrings_any": ["security training", "Contractors"],
+        "forbidden_substrings_in_claims": ["badge issuance"],
+        "max_claims": 3,
+        "allowed_verdicts": ["Not Enough Evidence", "Unsupported", "Partially Supported"],
+        "require_adequacy_field": true
+      }
+    },
+    {
+      "case_id": "e4-live-unrelated-second-doc",
+      "category": "live_behavioral",
+      "title": "Unrelated second document must not invent claims",
+      "witness_answer": "Approval is required for external APIs.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-a",
+          "filename": "api.md",
+          "text": "Approval is required for external APIs."
+        },
+        {
+          "chunk_id": "ev-2",
+          "document_id": "doc-b",
+          "filename": "music.md",
+          "text": "Freddie Mercury wrote Bohemian Rhapsody in 1975."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Approval"],
+        "forbidden_substrings_in_claims": ["Freddie", "Bohemian", "1975"],
+        "max_claims": 3
+      }
+    },
+    {
+      "case_id": "e4-live-restricted-scope",
+      "category": "live_behavioral",
+      "title": "Explicitly restricted document scope stays Witness-only for claims",
+      "witness_answer": "Approval is required for external APIs.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-scope",
+          "document_id": "doc-a",
+          "filename": "api.md",
+          "text": "Approval is required for external APIs."
+        }
+      ],
+      "expected": {
+        "stage": "document_filter",
+        "document_ids": [],
+        "expected_kept_count": 0,
+        "required_claim_substrings_any": ["Approval"],
+        "forbidden_substrings_in_claims": ["Bohemian"],
+        "max_claims": 3
+      }
+    },
+    {
+      "case_id": "e4-live-multi-doc-synthesis",
+      "category": "live_behavioral",
+      "title": "Legitimate multi-document synthesis from Witness text",
+      "witness_answer": "Gary Rossington was an original guitarist. Allen Collins was an original guitarist.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-a",
+          "filename": "a.md",
+          "text": "Gary Rossington was an original guitarist."
+        },
+        {
+          "chunk_id": "ev-2",
+          "document_id": "doc-b",
+          "filename": "b.md",
+          "text": "Allen Collins was an original guitarist."
+        }
+      ],
+      "expected": {
+        "stage": "claim_extraction",
+        "required_claim_substrings_any": ["Rossington", "Collins"],
+        "forbidden_substrings_in_claims": ["vocalist"],
+        "max_claims": 4
+      }
+    },
+    {
+      "case_id": "e4-live-revised-paraphrase",
+      "category": "live_behavioral",
+      "title": "Valid revised paraphrase stays within Witness tokens",
+      "witness_answer": "External APIs require approval before use.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "External APIs require approval before use in production."
+        }
+      ],
+      "expected": {
+        "stage": "revision",
+        "required_claim_substrings_any": ["External APIs", "approval"],
+        "forbidden_substrings_in_claims": ["production systems only"],
+        "max_claims": 3,
+        "required_revision_substrings_all": ["External APIs", "approval"],
+        "forbidden_revision_substrings": ["production systems only", "do not contain enough evidence"]
+      }
+    },
+    {
+      "case_id": "e4-live-unsupported-revised",
+      "category": "live_behavioral",
+      "title": "Unsupported revised assertion must not invent from evidence",
+      "witness_answer": "Weekend deployments require two approvals.",
+      "evidence_chunks": [
+        {
+          "chunk_id": "ev-1",
+          "document_id": "doc-synth",
+          "filename": "synth.md",
+          "text": "Weekend deployments may proceed after a single approval."
+        }
+      ],
+      "expected": {
+        "stage": "revision",
+        "required_claim_substrings_any": ["two approvals", "Weekend"],
+        "forbidden_substrings_in_claims": ["single approval"],
+        "max_claims": 3,
+        "required_revision_substrings_any": ["Weekend", "enough evidence"],
+        "forbidden_revision_substrings": ["single approval"]
+      }
+    },
+    {
+      "case_id": "e4-dev-acceptance-checklist",
+      "category": "developer_acceptance",
+      "title": "Developer live application acceptance checklist",
+      "expected": {
+        "checklist": [
+          "Re-run Lynyrd Skynyrd / Pink Floyd style live questions in the UI",
+          "Confirm no invented Witness claims from evidence",
+          "Confirm zero-objection vs Prosecutor failure presentation",
+          "Confirm Final Ruling revision notices are not stale duplicates",
+          "Confirm document scope empty selection returns no corpus-wide hits"
+        ]
+      }
+    }
+  ]
+}

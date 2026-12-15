@@ -1,0 +1,84 @@
+{
+  "claims": [
+    {
+      "cited_sources": [],
+      "claim_id": "claim-1",
+      "claim_text": "External LLM APIs require approval.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "External LLM APIs require approval."
+    },
+    {
+      "cited_sources": [],
+      "claim_id": "claim-2",
+      "claim_text": "Approvals are reviewed quarterly.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "Approvals are reviewed quarterly."
+    }
+  ],
+  "created_at": "2026-12-13T12:00:00",
+  "effective_configuration": null,
+  "evidence_catalog": null,
+  "final_answer": "Synthetic walkthrough final ruling.",
+  "final_ruling_validation_status": "validated",
+  "judge_verdict": [
+    {
+      "claim_id": "claim-1",
+      "confidence": 0.9,
+      "evidence_adequacy": null,
+      "explanation": "Supported by policy text.",
+      "recommended_revision": null,
+      "supporting_sources": [
+        "chunk-walkthrough-1"
+      ],
+      "verdict": "Supported"
+    },
+    {
+      "claim_id": "claim-2",
+      "confidence": 0.9,
+      "evidence_adequacy": null,
+      "explanation": "The corpus does not state a review cadence.",
+      "recommended_revision": null,
+      "supporting_sources": [
+        "chunk-walkthrough-1"
+      ],
+      "verdict": "Not Enough Evidence"
+    }
+  ],
+  "material_contradiction_count": 0,
+  "material_contradictions": [],
+  "overall_verdict": "Not Enough Evidence",
+  "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+  "prosecutor_objections": [],
+  "question": "How are external LLM API approvals handled?",
+  "reliability_score": 0.7,
+  "reliability_scoring_version": "legacy_v1_mean",
+  "retrieval_traces": [],
+  "retrieved_sources": [
+    {
+      "chunk_id": "chunk-walkthrough-1",
+      "document_id": "doc-walkthrough-1",
+      "filename": "ai_usage_policy.md",
+      "page_number": 1,
+      "section_title": null,
+      "similarity_score": 0.9,
+      "text": "External LLM APIs require AI Governance Committee approval."
+    }
+  ],
+  "revision_evidence_chunk_ids": [],
+  "stage_telemetry": [],
+  "tribunal_result_id": "walkthrough-2",
+  "unverified_share": 0.5,
+  "validation_warnings": [],
+  "verdict_distribution": {
+    "Contradicted": 0,
+    "Not Enough Evidence": 1,
+    "Partially Supported": 0,
+    "Supported": 1,
+    "Unsupported": 0
+  },
+  "witness_answer": {
+    "answer_text": "Synthetic witness answer.",
+    "citations": [],
+    "uncertainty_notes": null
+  }
+}

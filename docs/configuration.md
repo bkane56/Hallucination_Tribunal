@@ -6,7 +6,7 @@ Environment variables for the Hallucination Tribunal monorepo. Copy [`.env.examp
 
 | Variable | Default | Local | Render | Description |
 |---|---|---|---|---|
-| `APP_ENV` | `development` | yes | yes | `development` or `production` |
+| `APP_ENV` | `development` | yes | yes | `development` or `production`. Raw diagnostics additionally require it to be set explicitly to `development` or `local` |
 | `FRONTEND_URL` | `http://localhost:3000` | yes | yes | Primary UI origin for CORS |
 | `CORS_ALLOWED_ORIGINS` | (empty) | optional | yes | Comma-separated extra allowed origins |
 | `API_ROOT_PATH` | (empty) | optional | no | ASGI root path (legacy Vercel mount) |
@@ -31,6 +31,11 @@ Environment variables for the Hallucination Tribunal monorepo. Copy [`.env.examp
 | `CHUNK_OVERLAP` | `150` | yes | optional | Chunk overlap |
 | `TOP_K_DEFAULT` | `6` | yes | optional | Default retrieval top-k |
 | `RETRIEVAL_MODE` | `hybrid` | yes | yes | `vector` or `hybrid` |
+| `TRIBUNAL_INDEPENDENT_RETRIEVAL` | `true` | yes | yes | Independent Prosecutor and Judge retrieval (V2.0 default). `false` is a supported shared-retrieval mode in which all agents reuse the Witness evidence. Set explicitly in `.env.example`, `.env.render.example` and `render.yaml`. The setting used is recorded per result in `effective_configuration.independent_retrieval` |
+| `REVISION_MAX_CHUNK_CHARS` | (chunk_size) | optional | optional | Per-chunk revision evidence budget; must be >= `CHUNK_SIZE` |
+| `REVISION_MAX_TOTAL_CHARS` | `12000` | optional | optional | Total revision evidence budget |
+| `TRIBUNAL_DEV_DIAGNOSTICS` | `false` | optional | no | Local diagnostics only. Requires an explicit `APP_ENV` of `development` or `local` and no deployment indicator variable (such as `VERCEL`, `RENDER`, `DYNO`) in the process environment. Defense in depth, not proof of a local machine |
+| `DIAGNOSTICS_DIRECTORY` | `./data/diagnostics` | optional | no | Local diagnostic artifact directory. Created `0700`; an existing directory must have no group or other permissions (`chmod 700`) or writes are refused. Never changed or cleaned automatically |
 | `EMBEDDING_BATCH_SIZE` | `16` | yes | optional | Embedding batch size |
 | `OLLAMA_EMBEDDING_TIMEOUT` | `90` | optional | optional | Ollama embed timeout (seconds) |
 | `OLLAMA_LLM_TIMEOUT` | `180` | optional | optional | Ollama LLM timeout (seconds) |

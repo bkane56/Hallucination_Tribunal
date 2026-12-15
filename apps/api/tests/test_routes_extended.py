@@ -22,6 +22,18 @@ async def test_ask_tribunal(mock_orchestrator_cls, client):
     mock_result.prosecutor_objections = []
     mock_result.judge_verdicts = []
     mock_result.created_at = datetime.utcnow()
+    # V2 additive fields (Phase A); keep defaults so MagicMock does not invent invalid values
+    mock_result.retrieval_traces = []
+    mock_result.evidence_catalog = None
+    mock_result.reliability_scoring_version = None
+    mock_result.overall_verdict_policy_version = None
+    mock_result.validation_warnings = []
+    mock_result.effective_configuration = None
+    mock_result.material_contradictions = []
+    mock_result.material_contradiction_count = None
+    mock_result.verdict_distribution = {}
+    mock_result.unverified_share = None
+    mock_result.final_ruling_validation_status = None
 
     mock_orchestrator = AsyncMock()
     mock_orchestrator.run.return_value = mock_result
@@ -32,7 +44,13 @@ async def test_ask_tribunal(mock_orchestrator_cls, client):
         json={"question": "test?", "top_k": 3},
     )
     assert response.status_code == 200
-    assert response.json()["final_answer"] == "Answer"
+    body = response.json()
+    assert body["final_answer"] == "Answer"
+    # Historical-shaped metadata serializes as not recorded, not as zero values.
+    assert body["material_contradiction_count"] is None
+    assert body["unverified_share"] is None
+    assert body["verdict_distribution"] == {}
+    assert body["final_ruling_validation_status"] is None
 
 
 @pytest.mark.asyncio

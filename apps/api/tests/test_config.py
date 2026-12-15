@@ -3,6 +3,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from hallucination_tribunal.constants.tribunal import (
+    DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL,
+)
 from hallucination_tribunal.core.config import Settings, _api_root, _monorepo_root
 
 
@@ -11,11 +14,22 @@ def test_settings_max_upload_bytes():
     assert settings.max_upload_bytes == 25 * 1024 * 1024
 
 
-def test_settings_defaults():
+def test_settings_defaults(monkeypatch):
+    monkeypatch.delenv("TRIBUNAL_INDEPENDENT_RETRIEVAL", raising=False)
     assert Settings.model_fields["llm_provider"].default == "openai"
     assert Settings.model_fields["embedding_provider"].default == "openai"
-    settings = Settings(openai_api_key="test-key", retrieval_mode="hybrid")
+    assert (
+        Settings.model_fields["tribunal_independent_retrieval"].default
+        is DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL
+    )
+    assert DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL is True
+    settings = Settings(_env_file=None, openai_api_key="test-key", retrieval_mode="hybrid")
     assert settings.retrieval_mode == "hybrid"
+    assert settings.tribunal_independent_retrieval is True
+    assert (
+        settings.tribunal_independent_retrieval
+        is DEFAULT_TRIBUNAL_INDEPENDENT_RETRIEVAL
+    )
 
 
 def test_settings_requires_openai_api_key_when_using_openai():

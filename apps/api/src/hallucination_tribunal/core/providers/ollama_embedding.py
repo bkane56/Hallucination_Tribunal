@@ -2,6 +2,8 @@
 
 import httpx
 
+from hallucination_tribunal.core.providers.llm import OllamaModelUnavailableError
+
 from hallucination_tribunal.core.config import get_settings
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.core.providers.embedding import EmbeddingProvider, iter_text_batches
@@ -31,7 +33,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         )
         if response.status_code == 404:
             detail = response.text.strip() or "model not found"
-            raise RuntimeError(
+            raise OllamaModelUnavailableError(
                 f"Ollama embedding model '{self.model}' is not available ({detail}). "
                 f"Run `ollama pull {self.model}` and set OLLAMA_EMBEDDING_MODEL."
             )

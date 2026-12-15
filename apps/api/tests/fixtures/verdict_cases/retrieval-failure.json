@@ -1,0 +1,15 @@
+{
+  "name": "retrieval-failure",
+  "claim_id": "claim-1",
+  "claim_text": "Encryption at rest is mandatory for customer data.",
+  "expected_verdict": "Not Enough Evidence",
+  "judge_evidence": [],
+  "retrieval_fails": true,
+  "llm_verdict": {
+    "verdict": "Supported",
+    "confidence": 0.9,
+    "relevance": "on_topic",
+    "explanation": "Would claim support without evidence.",
+    "supporting_sources": ["invented-chunk"]
+  }
+}

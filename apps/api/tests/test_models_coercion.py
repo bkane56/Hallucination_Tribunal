@@ -1,5 +1,3 @@
-import pytest
-
 from hallucination_tribunal.models.domain import (
     Claim,
     JudgeVerdict,

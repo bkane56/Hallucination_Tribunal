@@ -1,5 +1,3 @@
-import pytest
-
 from hallucination_tribunal.tribunal.scoring import compute_overall_verdict
 from hallucination_tribunal.models.domain import JudgeVerdict, Verdict
 

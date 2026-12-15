@@ -1,6 +1,6 @@
 [project]
 name = "hallucination-tribunal-api"
-version = "0.1.0"
+version = "2.0.0"
 description = "The Hallucination Tribunal - RAG-powered adversarial answer review API"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -31,6 +31,7 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "pytest-cov>=6.0.0",
     "httpx>=0.28.0",
+    "ruff==0.11.13",
 ]
 local-embeddings = ["sentence-transformers>=3.3.0"]
 
@@ -43,11 +44,16 @@ packages = ["src/hallucination_tribunal"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/hallucination_tribunal/evaluations/bundled_test_cases.json" = "hallucination_tribunal/evaluations/bundled_test_cases.json"
+"src/hallucination_tribunal/live_eval/fixtures/cases.json" = "hallucination_tribunal/live_eval/fixtures/cases.json"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "live_llm: opt-in paid live-model evaluations (excluded from default CI)",
+]
+addopts = "-m 'not live_llm'"
 
 [tool.coverage.run]
 source = ["src/hallucination_tribunal"]

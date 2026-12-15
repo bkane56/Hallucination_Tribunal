@@ -1,0 +1,23 @@
+{
+  "name": "conflicting",
+  "claim_id": "claim-1",
+  "claim_text": "Shadow IT tools are permitted with manager approval.",
+  "expected_verdict": "Contradicted",
+  "judge_evidence": [
+    {
+      "chunk_id": "allow-chunk",
+      "text": "Manager-approved tools may be requested through IT."
+    },
+    {
+      "chunk_id": "ban-chunk",
+      "text": "Shadow IT tools are prohibited regardless of manager approval."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Contradicted",
+    "confidence": 0.88,
+    "relevance": "on_topic",
+    "explanation": "A cited passage directly prohibits shadow IT even with manager approval.",
+    "supporting_sources": ["ban-chunk"]
+  }
+}

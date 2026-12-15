@@ -81,16 +81,25 @@ export const api = {
       { method: "POST" }
     ),
 
-  askTribunal: (question: string, documentIds?: string[], topK = 6) =>
-    request<TribunalResult>("/tribunal/ask", {
+  askTribunal: (question: string, documentIds?: string[] | null, topK = 6) => {
+    // None/undefined = omit field (unrestricted). [] = explicit empty authorization.
+    const payload: {
+      question: string;
+      top_k: number;
+      document_ids?: string[] | null;
+    } = {
+      question,
+      top_k: topK,
+    };
+    if (documentIds !== undefined) {
+      payload.document_ids = documentIds;
+    }
+    return request<TribunalResult>("/tribunal/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        question,
-        document_ids: documentIds,
-        top_k: topK,
-      }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   runEvaluations: () =>
     request<EvaluationRun>("/evaluations/run", {

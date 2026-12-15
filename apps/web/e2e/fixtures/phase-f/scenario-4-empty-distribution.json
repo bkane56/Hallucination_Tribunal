@@ -1,0 +1,46 @@
+{
+  "claims": [],
+  "created_at": "2026-12-13T12:00:00",
+  "effective_configuration": null,
+  "evidence_catalog": null,
+  "final_answer": "Synthetic walkthrough final ruling.",
+  "final_ruling_validation_status": null,
+  "judge_verdict": [],
+  "material_contradiction_count": 0,
+  "material_contradictions": [],
+  "overall_verdict": "Not Enough Evidence",
+  "overall_verdict_policy_version": "v2_distribution_aggregate_v1",
+  "prosecutor_objections": [],
+  "question": "Question whose answer yields no extractable claims?",
+  "reliability_score": "Not Applicable",
+  "reliability_scoring_version": "legacy_v1_mean",
+  "retrieval_traces": [],
+  "retrieved_sources": [
+    {
+      "chunk_id": "chunk-walkthrough-1",
+      "document_id": "doc-walkthrough-1",
+      "filename": "ai_usage_policy.md",
+      "page_number": 1,
+      "section_title": null,
+      "similarity_score": 0.9,
+      "text": "External LLM APIs require AI Governance Committee approval."
+    }
+  ],
+  "revision_evidence_chunk_ids": [],
+  "stage_telemetry": [],
+  "tribunal_result_id": "walkthrough-4",
+  "unverified_share": null,
+  "validation_warnings": [],
+  "verdict_distribution": {
+    "Contradicted": 0,
+    "Not Enough Evidence": 0,
+    "Partially Supported": 0,
+    "Supported": 0,
+    "Unsupported": 0
+  },
+  "witness_answer": {
+    "answer_text": "Synthetic witness answer.",
+    "citations": [],
+    "uncertainty_notes": null
+  }
+}

@@ -1,0 +1,64 @@
+# Build context: apps/api (render.yaml dockerContext, docker-compose.yml and
+# docker-compose.prod.yml all use ./apps/api). The Dockerfile copies only
+# pyproject.toml, uv.lock, README.md and src, so everything else is excluded to
+# keep local state and secrets out of the context and the image layers.
+# Patterns are relative to the context root; "**/" is used only where a pattern
+# must match at any depth (src contains modules named "diagnostics").
+
+# Real environment files and credentials (examples are not needed in the image)
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/credentials*
+**/secrets*
+**/.netrc
+**/.npmrc
+**/.pypirc
+
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# Local application data, databases, diagnostics and indexes
+/data
+/diagnostics
+/uploads
+/chroma
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+
+# Virtual environments, caches and editor state
+**/.venv*
+**/venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.cache
+.idea
+.vscode
+**/.DS_Store
+
+# Tests, coverage and generated reports (not used at runtime)
+/tests
+.coverage
+.coverage.*
+coverage.xml
+htmlcov
+/reports
+/test-results
+
+# Build output
+build
+dist
+**/*.egg-info

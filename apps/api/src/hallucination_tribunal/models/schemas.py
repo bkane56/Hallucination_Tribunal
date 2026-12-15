@@ -5,21 +5,27 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from hallucination_tribunal import __version__
 from hallucination_tribunal.models.coercion import CoercedReliabilityScore, CoercedVerdict
 from hallucination_tribunal.models.domain import (
     Claim,
     DocumentStatus,
+    EffectiveRunConfiguration,
+    EvidenceCatalog,
     JudgeVerdict,
+    MaterialContradiction,
     ProsecutorObjection,
     RetrievedSource,
-    Verdict,
+    RetrievalTrace,
+    StageTelemetryRecord,
+    ValidationWarning,
     WitnessAnswer,
 )
 
 
 class HealthResponse(BaseModel):
     status: str = "ok"
-    version: str = "0.1.0"
+    version: str = __version__
 
 
 class DocumentResponse(BaseModel):
@@ -104,6 +110,22 @@ class TribunalAskResponse(BaseModel):
     prosecutor_objections: list[ProsecutorObjection]
     judge_verdict: list[JudgeVerdict]  # domain model field: judge_verdicts
     created_at: datetime
+    # V2 additive optional fields (absent or default in V1 clients / legacy payloads)
+    retrieval_traces: list[RetrievalTrace] = Field(default_factory=list)
+    evidence_catalog: EvidenceCatalog | None = None
+    reliability_scoring_version: str | None = None
+    overall_verdict_policy_version: str | None = None
+    validation_warnings: list[ValidationWarning] = Field(default_factory=list)
+    effective_configuration: EffectiveRunConfiguration | None = None
+    material_contradictions: list[MaterialContradiction] = Field(default_factory=list)
+    # None = not recorded (historical result); 0 = computed zero.
+    material_contradiction_count: int | None = None
+    # {} = not recorded (historical result); computed results hold all five labels.
+    verdict_distribution: dict[str, int] = Field(default_factory=dict)
+    unverified_share: float | None = None
+    final_ruling_validation_status: str | None = None
+    revision_evidence_chunk_ids: list[str] = Field(default_factory=list)
+    stage_telemetry: list[StageTelemetryRecord] = Field(default_factory=list)
 
 
 class EvaluationCaseResult(BaseModel):

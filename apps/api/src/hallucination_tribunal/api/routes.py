@@ -10,7 +10,7 @@ from hallucination_tribunal.core.config import get_settings
 from hallucination_tribunal.core.logging import get_logger
 from hallucination_tribunal.documents.service import DocumentService
 from hallucination_tribunal.evaluations.service import EvaluationService
-from hallucination_tribunal.models.domain import Document
+from hallucination_tribunal.models.domain import Document, TribunalResult
 from hallucination_tribunal.models.schemas import (
     CorpusOverviewResponse,
     DocumentListResponse,
@@ -31,6 +31,35 @@ from hallucination_tribunal.tribunal.orchestrator import TribunalOrchestrator
 
 router = APIRouter()
 logger = get_logger(__name__)
+
+
+def _tribunal_ask_response(result: TribunalResult) -> TribunalAskResponse:
+    return TribunalAskResponse(
+        tribunal_result_id=result.tribunal_result_id,
+        question=result.question,
+        final_answer=result.final_answer,
+        overall_verdict=result.overall_verdict,
+        reliability_score=result.reliability_score,
+        retrieved_sources=result.retrieved_sources,
+        witness_answer=result.witness_answer,
+        claims=result.claims,
+        prosecutor_objections=result.prosecutor_objections,
+        judge_verdict=result.judge_verdicts,
+        created_at=result.created_at,
+        retrieval_traces=result.retrieval_traces,
+        evidence_catalog=result.evidence_catalog,
+        reliability_scoring_version=result.reliability_scoring_version,
+        overall_verdict_policy_version=result.overall_verdict_policy_version,
+        validation_warnings=result.validation_warnings,
+        effective_configuration=result.effective_configuration,
+        material_contradictions=result.material_contradictions,
+        material_contradiction_count=result.material_contradiction_count,
+        verdict_distribution=result.verdict_distribution,
+        unverified_share=result.unverified_share,
+        final_ruling_validation_status=result.final_ruling_validation_status,
+        revision_evidence_chunk_ids=result.revision_evidence_chunk_ids,
+        stage_telemetry=result.stage_telemetry,
+    )
 
 
 def _document_response(doc: Document) -> DocumentResponse:
@@ -255,19 +284,7 @@ async def ask_tribunal(request: TribunalAskRequest):
             headers={"X-Error-Code": "TRIBUNAL_ERROR"},
         ) from exc
 
-    return TribunalAskResponse(
-        tribunal_result_id=result.tribunal_result_id,
-        question=result.question,
-        final_answer=result.final_answer,
-        overall_verdict=result.overall_verdict,
-        reliability_score=result.reliability_score,
-        retrieved_sources=result.retrieved_sources,
-        witness_answer=result.witness_answer,
-        claims=result.claims,
-        prosecutor_objections=result.prosecutor_objections,
-        judge_verdict=result.judge_verdicts,
-        created_at=result.created_at,
-    )
+    return _tribunal_ask_response(result)
 
 
 @router.get("/tribunal/results/{tribunal_result_id}", response_model=TribunalAskResponse)
@@ -278,19 +295,7 @@ async def get_tribunal_result(tribunal_result_id: str):
     result = await db.get_tribunal_result(tribunal_result_id)
     if not result:
         raise HTTPException(status_code=404, detail="Tribunal result not found")
-    return TribunalAskResponse(
-        tribunal_result_id=result.tribunal_result_id,
-        question=result.question,
-        final_answer=result.final_answer,
-        overall_verdict=result.overall_verdict,
-        reliability_score=result.reliability_score,
-        retrieved_sources=result.retrieved_sources,
-        witness_answer=result.witness_answer,
-        claims=result.claims,
-        prosecutor_objections=result.prosecutor_objections,
-        judge_verdict=result.judge_verdicts,
-        created_at=result.created_at,
-    )
+    return _tribunal_ask_response(result)
 
 
 @router.post("/evaluations/run", response_model=EvaluationRunResponse)

@@ -60,8 +60,12 @@ class ChromaVectorStore(VectorStore):
         top_k: int = 6,
         document_ids: list[str] | None = None,
     ) -> list[tuple[str, float, dict[str, Any]]]:
+        # None = unrestricted; [] = authorize no documents (return empty).
+        if document_ids is not None and len(document_ids) == 0:
+            return []
+
         where: dict[str, Any] | None = None
-        if document_ids:
+        if document_ids is not None:
             if len(document_ids) == 1:
                 where = {"document_id": document_ids[0]}
             else:

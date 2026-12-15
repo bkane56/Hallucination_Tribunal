@@ -1,5 +1,7 @@
 import pytest
 
+from hallucination_tribunal import __version__
+
 
 @pytest.mark.asyncio
 async def test_health_check(client):
@@ -7,7 +9,7 @@ async def test_health_check(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert data["version"] == "0.1.0"
+    assert data["version"] == __version__
 
 
 @pytest.mark.asyncio
@@ -23,6 +25,7 @@ async def test_readiness_check(client, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ready"
+    assert data["version"] == __version__
     assert data["directories_ready"] is True
     assert data["providers"]["ollama_reachable"] is True
 

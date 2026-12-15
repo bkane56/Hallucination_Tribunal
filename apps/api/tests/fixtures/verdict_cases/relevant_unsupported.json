@@ -1,0 +1,19 @@
+{
+  "name": "relevant_unsupported",
+  "claim_id": "claim-1",
+  "claim_text": "Contractors must complete annual security training before production access.",
+  "expected_verdict": "Not Enough Evidence",
+  "judge_evidence": [
+    {
+      "chunk_id": "training-policy",
+      "text": "Contractor onboarding covers badge issuance and VPN setup. Security training schedules are managed by each vendor independently and are not mandated by this policy."
+    }
+  ],
+  "llm_verdict": {
+    "verdict": "Unsupported",
+    "confidence": 0.72,
+    "relevance": "on_topic",
+    "explanation": "Relevant contractor access policy was examined and does not require annual security training before production access.",
+    "supporting_sources": []
+  }
+}
