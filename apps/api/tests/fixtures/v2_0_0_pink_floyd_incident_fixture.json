@@ -1,0 +1,72 @@
+{
+  "fixture_kind": "production_ui_answer_and_render_log_warning_summary",
+  "provenance": {
+    "witness_answer": "Copied verbatim from the user's pasted 'Witness Answer' shown in this ChatGPT conversation after the Dec 15 production evaluation; not byte-verified against the stored API JSON.",
+    "warnings": "Recorded from structured Render validation_warning log events for this correlation ID, including code, description, and correction attempt; NOT a direct export of the stored result validation_warnings array.",
+    "raw_model_outputs": "Unavailable; any extractor/assessor test outputs must be clearly labeled synthetic, not incident replay.",
+    "source_access": "Direct production result endpoint could not be fetched from the assistant environment."
+  },
+  "result_id": "cb6e4eeb-e8ce-4659-a4ba-a607e5993670",
+  "correlation_id": "f406f95f-a165-40d8-abaa-3c7c02671ec0",
+  "question": "According to Pink_Floyd.pdf, what role did Syd Barrett play in Pink Floyd's early history? Support your answer with citations from the document.",
+  "document": "Pink_Floyd.pdf",
+  "witness_answer": {
+    "answer_text": "Syd Barrett played a crucial role in Pink Floyd's early history as a founding member and was influential in shaping the band's musical direction. He was noted for his innovative guitar work, using unique techniques and exploring sound possibilities, which contributed to the band's distinctive style. Barrett was a key figure at the formation of the band in 1965, where he also named the group during a performance when they needed a new name. His creativity led to the development of their initial repertoire that included rhythm and blues songs, and he played a pivotal role in attracting attention from managers and securing performances, such as at the Marquee Club. Unfortunately, his increasing LSD use and subsequent mental health issues distanced him from the band and impacted his participation after 1967."
+  },
+  "observed_render_validation_warnings": [
+    {
+      "code": "CLAIM_EXTRACTION_EXPANSION",
+      "attempt": "initial",
+      "warning_description": "A claim was dropped because it expanded beyond the source answer."
+    },
+    {
+      "code": "CLAIM_EXTRACTION_EXPANSION",
+      "attempt": "initial",
+      "warning_description": "A claim was dropped because it expanded beyond the source answer."
+    },
+    {
+      "code": "CLAIM_EXTRACTION_INCOMPLETE",
+      "attempt": "initial",
+      "warning_description": "Claim extraction was assessed as incomplete."
+    },
+    {
+      "code": "CLAIM_EXTRACTION_EXPANSION",
+      "attempt": "correction",
+      "warning_description": "A claim was dropped because it expanded beyond the source answer."
+    },
+    {
+      "code": "CLAIM_EXTRACTION_EXPANSION",
+      "attempt": "correction",
+      "warning_description": "A claim was dropped because it expanded beyond the source answer."
+    },
+    {
+      "code": "CLAIM_EXTRACTION_INCOMPLETE",
+      "attempt": "correction",
+      "warning_description": "Claim extraction was assessed as incomplete."
+    }
+  ],
+  "observed_render_telemetry": {
+    "independent_retrieval": true,
+    "retrieval_chunk_count": 6,
+    "logical_llm_calls": 5,
+    "provider_attempts": 5,
+    "provider_retries": 0,
+    "end_to_end_latency_ms": 31467.96,
+    "claim_extraction_status": "extraction_failure",
+    "claim_count_final": 0,
+    "correction_attempts": 1,
+    "conservative_fallback_applied": true,
+    "prosecutor_stage": "skipped",
+    "judge_stage": "skipped"
+  },
+  "revision_notices_from_ui": [
+    {
+      "code": "REVISION_NO_CLAIM_LINKED_EVIDENCE",
+      "message": "No usable claim-linked supporting evidence for Supported / Partially Supported / Contradicted verdicts; refusing to widen to the full document-scoped pool"
+    },
+    {
+      "code": "REVISION_CONSERVATIVE_FALLBACK",
+      "message": "Claim extraction failed before a verified ruling could be issued. This is a processing failure, not a genuine insufficient-evidence abstention."
+    }
+  ]
+}

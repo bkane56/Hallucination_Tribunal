@@ -2,7 +2,7 @@
 
 A retrieval-augmented generation (RAG) application that does not stop at "the answer has citations". It puts every answer on trial. A Witness drafts an answer from a controlled document corpus, the answer is broken into individual claims, a Prosecutor challenges each claim, a Judge rules on each one against evidence it retrieves independently, and a set of deterministic gates decides which rulings are allowed to stand. The result is a per-claim verdict record and a Final Ruling, not a single confidence number.
 
-Version 2.0.0. Built to demonstrate retrieval, multi-agent orchestration, claim-level verification, and the engineering discipline needed to make a probabilistic system fail conservatively.
+Version 2.0.1. Built to demonstrate retrieval, multi-agent orchestration, claim-level verification, and the engineering discipline needed to make a probabilistic system fail conservatively.
 
 - [The problem](#the-problem)
 - [Why citations are not enough](#why-citations-are-not-enough)
@@ -141,6 +141,7 @@ See [docs/privacy-and-security.md](docs/privacy-and-security.md).
 ## Known limitations
 
 - **Closed claim docket.** Claims are extracted once from the Witness answer. If the Witness omits a material fact, even one the independent retrieval can see, the fact cannot enter adjudication as a new claim. A high Claim Support Score therefore describes the claims that were made, not the answer that should have been given.
+- **Claim extraction can still fail closed on faithful answers.** Extraction is checked by a deterministic lexical expansion filter and a model faithfulness assessor. A claim that rewords the Witness answer (for example a gerund phrase turned into a past-tense sentence) can be rejected, and if the single correction pass does not recover the missing claims the run ends with the documented conservative fallback and no claim adjudication. V2.0.1 makes the correction pass actionable but does not loosen the filter. See [release notes 2.0.1](docs/release-notes-v2.0.1.md).
 - **Answer completeness and question relevance are not assessed.**
 - **Temporal faithfulness is model assessed.** Prompts instruct the system to preserve historical versus present-tense meaning, but there is no deterministic tense checker. A fact that was true once can be presented as current.
 - **Semantic adjudication is probabilistic and uncalibrated.**
@@ -229,6 +230,7 @@ yarn playwright install chromium && CI=true yarn test:e2e
 
 ## Release documentation
 
+- [V2.0.1 release notes](docs/release-notes-v2.0.1.md) (claim extraction correction patch)
 - [V2.0.0 release notes](docs/release-notes-v2.0.0.md)
 - [Architecture](docs/architecture.md), [configuration](docs/configuration.md), [deployment and release sequence](docs/deployment.md), [privacy and security](docs/privacy-and-security.md)
 - [Release hardening record (RH1 to RH3)](docs/release-hardening.md), [Phase E closure](docs/phase-e-closure.md), [Phase F closure](docs/phase-f-closure.md)

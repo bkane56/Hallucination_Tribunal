@@ -24,6 +24,10 @@ With `TRIBUNAL_INDEPENDENT_RETRIEVAL=true` the Prosecutor and Judge run extra re
 - The API has no authentication or per-user data isolation in V2.0. Treat a deployment as a single-tenant demonstration and do not load confidential or regulated data into a shared instance.
 - Stored results, uploaded files and vectors are retained on the API host until the operator removes them.
 
+## Claim extraction correction feedback (V2.0.1)
+
+The single claim extraction correction call receives feedback derived from the assessor (omitted assertions, flagged claim texts) and from the deterministic filters (the rejected words only). It is wrapped in the same untrusted-data fence as other model-derived content, is bounded (at most 8 items of 300 characters per section), and never includes the assessor rationale. Corrected claims are validated again by the span check, the expansion filter and the assessor, so the feedback cannot add an assertion the Witness did not make. The new `claim_extraction_attempt_summary` log event carries counts and the assessor status only, with no claim text, rejected words or rationale.
+
 ## Self-hosted providers
 
 Use `ollama` or `local` providers to keep document text and inference on your infrastructure:

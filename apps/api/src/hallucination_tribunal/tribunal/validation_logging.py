@@ -297,6 +297,34 @@ def log_correction_outcome(
     _safe_call(_emit)
 
 
+def log_extraction_attempt_summary(
+    *,
+    attempt: int,
+    claim_count: int,
+    rejected_origin_invalid: int,
+    rejected_lexical_expansion: int,
+    assessor_status: str,
+    omitted_assertion_count: int,
+) -> None:
+    """Counts only: no claim text, rejected words, rationale or model output."""
+
+    def _emit() -> None:
+        logger.info(
+            "claim_extraction_attempt_summary",
+            correlation_id=_correlation_id.get(),
+            tribunal_result_id=_tribunal_result_id.get(),
+            stage="claim_extraction",
+            extraction_attempt="correction" if attempt else "initial",
+            claim_count=claim_count,
+            rejected_origin_invalid=rejected_origin_invalid,
+            rejected_lexical_expansion=rejected_lexical_expansion,
+            assessor_status=assessor_status,
+            omitted_assertion_count=omitted_assertion_count,
+        )
+
+    _safe_call(_emit)
+
+
 @contextmanager
 def correction_timer() -> Iterator[list[float]]:
     started = time.perf_counter()

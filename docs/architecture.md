@@ -39,7 +39,7 @@ flowchart TD
 | --- | --- | --- |
 | Retrieval | Deterministic given an index | Hybrid vector and BM25 fusion over authorized documents (`document_ids`: `None` unrestricted, `[]` empty authorization, nonempty explicit scope). Out-of-scope chunks are dropped with a warning |
 | Witness | Model | Drafts an answer from retrieved chunks with citations |
-| Claim extraction | Model plus deterministic filters | Extracts atomic claims from the Witness text only, with span and expansion filters and a bounded faithfulness assessor (one correction pass). Retrieved document bodies are not given to the extractor |
+| Claim extraction | Model plus deterministic filters | Extracts atomic claims from the Witness text only, with span and expansion filters and a bounded faithfulness assessor (one correction pass). Lexical token comparison normalizes possessive apostrophes only. The correction call receives bounded, fenced feedback (assessor omissions, rejected words, flagged claim texts) and never the assessor rationale; every corrected claim must still pass the same span, expansion and assessor checks. Retrieved document bodies are not given to the extractor |
 | Prosecutor | Model plus deterministic validation | Objects per claim using canonical objection types. An empty objection list is a valid completion |
 | Judge | Model plus mechanical gates | One verdict per docket claim from the five verdict labels. Claim IDs must belong to the docket (no silent remap). Citations must belong to authorized evidence |
 | Gates | Deterministic | Downgrade a verdict to Not Enough Evidence when retrieval failed or was empty, when evidence adequacy is not established, or when no valid authorized citation survives. A Contradicted verdict survives only with a valid authorized citation |
@@ -78,7 +78,7 @@ All claim-support metrics derive from one collection: the final, mechanically ga
 
 ## Versioning
 
-The application version (`2.0.0`) is defined once in `hallucination_tribunal.__version__` and must match `pyproject.toml`, the `uv.lock` project entry and `apps/web/package.json` (enforced by `tests/test_version_consistency.py`). It is independent of the scoring identifier (`legacy_v1_mean`), the aggregation identifier (`v2_distribution_aggregate_v1`) and evaluation fixture versions, which describe stored data semantics and do not change with a release.
+The application version (`2.0.1`) is defined once in `hallucination_tribunal.__version__` and must match `pyproject.toml`, the `uv.lock` project entry and `apps/web/package.json` (enforced by `tests/test_version_consistency.py`). It is independent of the scoring identifier (`legacy_v1_mean`), the aggregation identifier (`v2_distribution_aggregate_v1`) and evaluation fixture versions, which describe stored data semantics and do not change with a release.
 
 ## Production deployment
 

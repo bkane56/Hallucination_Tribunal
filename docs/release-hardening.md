@@ -281,3 +281,15 @@ Cost budget USD 0.50 (a budget checked after the run, not an enforced ceiling), 
   - Owner confirmation of the externally managed Render, Vercel and GitHub settings and of the live Render build path (linux/amd64, `apps/api/Dockerfile`).
   - The 12-step V2.0.0 release sequence in [deployment.md](deployment.md#release-sequence-for-v200), including merge, tag and deployment, each of which needs separate owner authorization.
   - The hosted production smoke test with its approved parameters (USD 0.50 non-enforced budget, at most 13 logical LLM calls, 90 s warm latency target, cold start recorded separately). No live evaluation has been run.
+
+## V2.0.1: claim extraction correction patch
+
+Status: implemented on branch `fix/v2.0.1-claim-extraction`, created from `origin/main` at `0de7764` (V2.0.0). Not committed, pushed, tagged or deployed pending owner review.
+
+- **Trigger:** the first production evaluation (result `cb6e4eeb-e8ce-4659-a4ba-a607e5993670`) failed closed after the extraction correction pass: 5 logical calls, 0 retries, no claims adjudicated. Recorded warnings were `CLAIM_EXTRACTION_EXPANSION` twice and `CLAIM_EXTRACTION_INCOMPLETE` in both the initial and the correction attempt.
+- **Root cause:** the correction call sent a byte-identical prompt. The assessor's omitted assertions were reduced to a count and the filter's rejection reasons never reached the extractor, so the same faithful-but-reworded claims were dropped again. The prompt also did not tell the extractor that claims are lexically checked against the answer.
+- **Fix:** feedback-aware single correction pass, prompt alignment, a single source of truth for expansion tokens, and a counts-only attempt summary log. Validators, thresholds, the correction limit, fail-closed behavior, scoring identifiers and the independent retrieval default are unchanged.
+- **Evidence:** the recorded Witness answer and warning sequence are committed as a sanitized fixture with its provenance (copied from the UI, not byte-verified; warnings from Render logs; raw model outputs unavailable). Every model response in the regression tests is scripted. The tests reproduce the failure conditions; they are not an exact incident replay, because the original rejected claim texts are unavailable.
+- **Red/green check:** `tests/test_correction_prompt_behavior_v201.py` uses only interfaces present in V2.0.0. Run unchanged in an isolated V2.0.0 worktree (`0de7764`) it fails by assertion (the correction prompt equals the first prompt); on V2.0.1 it passes.
+- **Possessive normalization (owner-approved):** possessive `'s`, trailing apostrophes and curly apostrophes are normalized in lexical token comparison, shared by Witness and revised-answer extraction. The recorded answer shows the effect: "Pink Floyd's" made "Floyd" a novel token in every claim naming the band without the possessive. No stemming, hyphen splitting, synonym handling or contraction changes, and no threshold changes. Hyphen handling is deferred.
+- **Version:** 2.0.1 (api package, lock project entry, web package, tests).
