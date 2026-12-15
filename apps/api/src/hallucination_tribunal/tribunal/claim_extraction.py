@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from hallucination_tribunal.constants.tribunal import (
+    APOSTROPHE_S_CONTRACTION_STEMS,
     CLAIM_EXTRACTION_FAITHFULNESS_ACCEPTABLE,
     CLAIM_EXTRACTION_FAITHFULNESS_COMPLETE,
     CLAIM_EXTRACTION_FAITHFULNESS_INCOMPLETE,
@@ -16,7 +17,17 @@ from hallucination_tribunal.constants.tribunal import (
     CLAIM_EXTRACTION_FAITHFULNESS_UNFAITHFUL,
     CLAIM_EXTRACTION_FAITHFULNESS_STATUSES,
     CLAIM_EXTRACTION_SUPERSEDED_WARNING_CODES,
+    CLAIM_REJECTION_LEXICAL_EXPANSION,
+    CLAIM_REJECTION_ORIGINATING_SPAN_INVALID,
+    CORRECTION_FEEDBACK_EXPANSION_HEADING,
+    CORRECTION_FEEDBACK_LABEL,
+    CORRECTION_FEEDBACK_OMITTED_HEADING,
+    CORRECTION_FEEDBACK_ORIGIN_NOTE,
+    CORRECTION_FEEDBACK_UNFAITHFUL_HEADING,
+    CURLY_APOSTROPHES,
     MAX_CLAIM_EXTRACTION_CORRECTION_PASSES,
+    MAX_CORRECTION_FEEDBACK_ITEM_CHARS,
+    MAX_CORRECTION_FEEDBACK_ITEMS,
     WARNING_CLAIM_EXTRACTION_CORRECTED,
     WARNING_CLAIM_EXTRACTION_EMPTY,
     WARNING_CLAIM_EXTRACTION_EXPANSION,
@@ -34,14 +45,18 @@ from hallucination_tribunal.tribunal.validation_logging import (
     current_correlation_id,
     log_correction_outcome,
     log_correction_started,
+    log_extraction_attempt_summary,
 )
 from hallucination_tribunal.tribunal.prompts import load_prompt
 from hallucination_tribunal.tribunal.revision import fence_untrusted
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SIGNAL_TOKEN_RE = re.compile(
-    r"[A-Za-z][A-Za-z'-]{2,}|\d{3,}|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}"
+    r"[A-Za-z][A-Za-z'" + CURLY_APOSTROPHES + r"-]{2,}"
+    r"|\d{3,}|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}"
 )
+_CURLY_APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(CURLY_APOSTROPHES, "'"))
+_MIN_SIGNAL_TOKEN_CHARS = 3
 # Minimum characters for a single-token originating span, to avoid intra-word matches.
 _MIN_ORIGIN_SPAN_CHARS = 8
 _SPAN_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
@@ -137,8 +152,47 @@ def _token_matches_witness(token: str, witness_tokens: set[str]) -> bool:
     return any(_regular_number_equivalent(token, other) for other in witness_tokens)
 
 
+def _normalize_signal_token(raw: str) -> str:
+    """Lowercase a token and drop only possessive or closing apostrophes.
+
+    Curly apostrophes become ASCII. Trailing apostrophes (plural possessive or a
+    closing quote) are removed, then a possessive "'s" when its stem is a real word
+    and not a contraction of "is" or "us". Negative contractions, hyphens and word
+    forms are left untouched. Numeric tokens pass through unchanged.
+    """
+    token = raw.lower().translate(_CURLY_APOSTROPHE_TABLE)
+    if not token[0].isalpha():
+        return token
+    token = token.rstrip("'")
+    if token.endswith("'s"):
+        stem = token[:-2]
+        if (
+            len(stem) >= _MIN_SIGNAL_TOKEN_CHARS
+            and stem not in APOSTROPHE_S_CONTRACTION_STEMS
+        ):
+            token = stem
+    return token
+
+
 def high_signal_tokens(text: str) -> set[str]:
-    return {t.lower() for t in _SIGNAL_TOKEN_RE.findall(text or "")}
+    tokens = (_normalize_signal_token(t) for t in _SIGNAL_TOKEN_RE.findall(text or ""))
+    return {t for t in tokens if len(t) >= _MIN_SIGNAL_TOKEN_CHARS}
+
+
+def novel_claim_tokens(claim_text: str, witness_text: str) -> set[str]:
+    """High-signal claim tokens that have no counterpart in the Witness text."""
+    witness_tokens = high_signal_tokens(witness_text)
+    return {
+        token
+        for token in high_signal_tokens(claim_text)
+        if not _token_matches_witness(token, witness_tokens)
+    }
+
+
+def _novel_tokens_constitute_expansion(novel: set[str]) -> bool:
+    if len(novel) >= 2:
+        return True
+    return any(len(t) >= 6 or t.isdigit() and len(t) >= 4 for t in novel)
 
 
 def claim_introduces_expansion(claim_text: str, witness_text: str) -> bool:
@@ -147,18 +201,9 @@ def claim_introduces_expansion(claim_text: str, witness_text: str) -> bool:
     Not proof of semantic inequivalence; used as a fail-closed filter only.
     Lexical expansion is never a substitute for faithfulness assessment.
     """
-    claim_tokens = high_signal_tokens(claim_text)
-    witness_tokens = high_signal_tokens(witness_text)
-    if not claim_tokens:
+    if not high_signal_tokens(claim_text):
         return False
-    novel = {
-        token
-        for token in claim_tokens
-        if not _token_matches_witness(token, witness_tokens)
-    }
-    if len(novel) >= 2:
-        return True
-    return any(len(t) >= 6 or t.isdigit() and len(t) >= 4 for t in novel)
+    return _novel_tokens_constitute_expansion(novel_claim_tokens(claim_text, witness_text))
 
 
 @dataclass
@@ -169,6 +214,15 @@ class ClaimExtractionResult:
     provider_retries: int = 0
     correction_attempts: int = 0
     ok: bool = True
+
+
+@dataclass(frozen=True)
+class ClaimRejection:
+    """Why a deterministic filter dropped a claim (never carries claim text)."""
+
+    claim_id: str
+    reason: str
+    novel_tokens: tuple[str, ...] = ()
 
 
 def parse_claims_from_payload(data: Any) -> list[Claim]:
@@ -238,17 +292,29 @@ def apply_deterministic_claim_filters(
     origin_code: str = WARNING_CLAIM_EXTRACTION_ORIGIN_INVALID,
     expansion_code: str = WARNING_CLAIM_EXTRACTION_EXPANSION,
     diagnostic_attempt: str | None = None,
+    rejections: list[ClaimRejection] | None = None,
 ) -> list[Claim]:
-    """Drop claims with invalid originating spans or expansion heuristics."""
+    """Drop claims with invalid originating spans or expansion heuristics.
+
+    When ``rejections`` is provided, one :class:`ClaimRejection` is appended per dropped
+    claim so a correction pass can be told why. The kept list is unaffected.
+    """
     kept: list[Claim] = []
     for claim in claims:
         span = claim.extracted_from_sentence or ""
         if not originating_span_in_answer(span, source_text):
             _record_rejected_claim_diagnostic(
                 claim,
-                rejection_reason="originating_span_invalid",
+                rejection_reason=CLAIM_REJECTION_ORIGINATING_SPAN_INVALID,
                 extraction_attempt=diagnostic_attempt,
             )
+            if rejections is not None:
+                rejections.append(
+                    ClaimRejection(
+                        claim_id=claim.claim_id,
+                        reason=CLAIM_REJECTION_ORIGINATING_SPAN_INVALID,
+                    )
+                )
             if warnings is not None:
                 warnings.append(
                     ValidationWarning(
@@ -264,9 +330,19 @@ def apply_deterministic_claim_filters(
         if claim_introduces_expansion(claim.claim_text, source_text):
             _record_rejected_claim_diagnostic(
                 claim,
-                rejection_reason="lexical_expansion",
+                rejection_reason=CLAIM_REJECTION_LEXICAL_EXPANSION,
                 extraction_attempt=diagnostic_attempt,
             )
+            if rejections is not None:
+                rejections.append(
+                    ClaimRejection(
+                        claim_id=claim.claim_id,
+                        reason=CLAIM_REJECTION_LEXICAL_EXPANSION,
+                        novel_tokens=tuple(
+                            sorted(novel_claim_tokens(claim.claim_text, source_text))
+                        ),
+                    )
+                )
             if warnings is not None:
                 warnings.append(
                     ValidationWarning(
@@ -448,6 +524,93 @@ def _retain_rejected_semantic_claims(
         )
 
 
+def _bounded_feedback_text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = _WHITESPACE_RE.sub(" ", value).strip()
+    if not text:
+        return None
+    return text[:MAX_CORRECTION_FEEDBACK_ITEM_CHARS]
+
+
+def build_correction_feedback(
+    *,
+    payload: dict[str, Any] | None,
+    claims: list[Claim],
+    rejections: list[ClaimRejection],
+) -> str:
+    """Compose bounded, untrusted feedback for the single correction pass.
+
+    Feedback only describes what was omitted or rejected. It never relaxes a validator:
+    every claim extracted afterwards must still carry a verbatim originating span,
+    pass the lexical expansion filter and be assessed again. The assessor rationale is
+    never forwarded. Returns an empty string when there is nothing actionable.
+    """
+    data = payload if isinstance(payload, dict) else {}
+    sections: list[str] = []
+
+    omitted: list[str] = []
+    raw_omitted = data.get("omitted_assertions")
+    if isinstance(raw_omitted, list):
+        for item in raw_omitted:
+            text = _bounded_feedback_text(item)
+            if text:
+                omitted.append(text)
+            if len(omitted) >= MAX_CORRECTION_FEEDBACK_ITEMS:
+                break
+    if omitted:
+        sections.append(
+            "\n".join([CORRECTION_FEEDBACK_OMITTED_HEADING, *(f"- {t}" for t in omitted)])
+        )
+
+    # Detection and rejection records keep the full tokens. For the prompt only: sort the
+    # full tokens, truncate each, drop repeated truncated forms (keeping order), then cap
+    # the count, so tokens sharing a long prefix cannot crowd out later distinct words.
+    full_tokens = sorted(
+        {
+            token
+            for rejection in rejections
+            if rejection.reason == CLAIM_REJECTION_LEXICAL_EXPANSION
+            for token in rejection.novel_tokens
+        }
+    )
+    rejected_words = list(
+        dict.fromkeys(t[:MAX_CORRECTION_FEEDBACK_ITEM_CHARS] for t in full_tokens)
+    )[:MAX_CORRECTION_FEEDBACK_ITEMS]
+    if rejected_words:
+        sections.append(
+            "\n".join(
+                [CORRECTION_FEEDBACK_EXPANSION_HEADING, *(f"- {w}" for w in rejected_words)]
+            )
+        )
+
+    invalid_origin = sum(
+        1 for r in rejections if r.reason == CLAIM_REJECTION_ORIGINATING_SPAN_INVALID
+    )
+    if invalid_origin:
+        sections.append(f"{invalid_origin} {CORRECTION_FEEDBACK_ORIGIN_NOTE}")
+
+    flagged_ids: list[str] = []
+    for field_name in ("unfaithful_claim_ids", "distorted_claim_ids"):
+        values = data.get(field_name)
+        if isinstance(values, list):
+            flagged_ids.extend(v for v in values if isinstance(v, str))
+    flagged = []
+    for claim in claims:
+        if claim.claim_id in flagged_ids:
+            text = _bounded_feedback_text(claim.claim_text)
+            if text and text not in flagged:
+                flagged.append(text)
+        if len(flagged) >= MAX_CORRECTION_FEEDBACK_ITEMS:
+            break
+    if flagged:
+        sections.append(
+            "\n".join([CORRECTION_FEEDBACK_UNFAITHFUL_HEADING, *(f"- {t}" for t in flagged)])
+        )
+
+    return "\n\n".join(sections)
+
+
 def _finalize_success_warnings(
     warnings: list[ValidationWarning],
     *,
@@ -498,7 +661,10 @@ async def extract_and_validate_witness_claims(
             ok=True,
         )
 
-    async def _extract_once() -> list[Claim]:
+    async def _extract_and_filter(
+        attempt_label: str, feedback: str | None
+    ) -> tuple[list[Claim], list[ClaimRejection]]:
+        """One extraction call followed by the unchanged deterministic filters."""
         nonlocal logical_calls
         schema = load_prompt("claim_extraction")["output_schema"]
         user_content = (
@@ -506,15 +672,21 @@ async def extract_and_validate_witness_claims(
             "documents.\n\n"
             f"{fence_untrusted('witness_answer', answer)}"
         )
+        if feedback:
+            user_content += f"\n\n{fence_untrusted(CORRECTION_FEEDBACK_LABEL, feedback)}"
         data = await call_llm("claim_extraction", user_content, schema)
         logical_calls += 1
-        return parse_claims_from_payload(data)
+        rejected: list[ClaimRejection] = []
+        extracted = apply_deterministic_claim_filters(
+            parse_claims_from_payload(data),
+            answer,
+            warnings=warnings,
+            diagnostic_attempt=attempt_label,
+            rejections=rejected,
+        )
+        return drop_abstention_claims(extracted), rejected
 
-    claims = await _extract_once()
-    claims = apply_deterministic_claim_filters(
-        claims, answer, warnings=warnings, diagnostic_attempt="initial"
-    )
-    claims = drop_abstention_claims(claims)
+    claims, rejections = await _extract_and_filter("initial", None)
 
     attempts = 0
     while True:
@@ -565,14 +737,12 @@ async def extract_and_validate_witness_claims(
                     affected_claim_count=affected,
                 )
                 started_at = time.perf_counter()
-                claims = await _extract_once()
-                claims = apply_deterministic_claim_filters(
-                    claims,
-                    answer,
-                    warnings=warnings,
-                    diagnostic_attempt="correction",
+                claims, rejections = await _extract_and_filter(
+                    "correction",
+                    build_correction_feedback(
+                        payload=None, claims=[], rejections=rejections
+                    ),
                 )
-                claims = drop_abstention_claims(claims)
                 pending_correction = {
                     "attempt": attempts,
                     "reason": "empty_extraction",
@@ -618,6 +788,21 @@ async def extract_and_validate_witness_claims(
             call_llm=call_llm,
         )
         logical_calls += calls
+        omitted_raw = payload.get("omitted_assertions")
+        log_extraction_attempt_summary(
+            attempt=attempts,
+            claim_count=len(claims),
+            rejected_origin_invalid=sum(
+                1
+                for r in rejections
+                if r.reason == CLAIM_REJECTION_ORIGINATING_SPAN_INVALID
+            ),
+            rejected_lexical_expansion=sum(
+                1 for r in rejections if r.reason == CLAIM_REJECTION_LEXICAL_EXPANSION
+            ),
+            assessor_status=status,
+            omitted_assertion_count=len(omitted_raw) if isinstance(omitted_raw, list) else 0,
+        )
         if status in CLAIM_EXTRACTION_FAITHFULNESS_ACCEPTABLE:
             if pending_correction is not None:
                 log_correction_outcome(
@@ -687,14 +872,10 @@ async def extract_and_validate_witness_claims(
                 affected_claim_count=affected,
             )
             started_at = time.perf_counter()
-            claims = await _extract_once()
-            claims = apply_deterministic_claim_filters(
-                claims,
-                answer,
-                warnings=warnings,
-                diagnostic_attempt="correction",
+            feedback = build_correction_feedback(
+                payload=payload, claims=claims, rejections=rejections
             )
-            claims = drop_abstention_claims(claims)
+            claims, rejections = await _extract_and_filter("correction", feedback)
             pending_correction = {
                 "attempt": attempts,
                 "reason": reason,

@@ -20,6 +20,41 @@ MAX_EVIDENCE_CHARS_PER_AGENT = 12000
 MAX_REVISION_CORRECTION_PASSES = 1
 # Bounded Witness extraction faithfulness correction (E.4.1).
 MAX_CLAIM_EXTRACTION_CORRECTION_PASSES = 1
+# V2.0.1: the single correction pass receives actionable, bounded feedback (assessor
+# omissions and deterministic filter rejection reasons). The feedback is untrusted data
+# and never widens what the validators accept.
+# Lexical token comparison (V2.0.1). Curly apostrophes (U+2019, U+02BC) are treated as
+# the ASCII apostrophe, and a possessive "'s" (or a trailing plural-possessive or
+# closing-quote apostrophe) is dropped before tokens are compared. These stems are
+# contractions of "is" or "us" (that's, there's, let's), not possessives, so they are
+# kept whole. Negative contractions (n't) are never split or stripped.
+CURLY_APOSTROPHES = "\u2019\u02bc"
+APOSTROPHE_S_CONTRACTION_STEMS = frozenset(
+    {"that", "there", "here", "what", "who", "where", "when", "how", "let", "why"}
+)
+CORRECTION_FEEDBACK_LABEL = "correction_feedback"
+MAX_CORRECTION_FEEDBACK_ITEMS = 8
+MAX_CORRECTION_FEEDBACK_ITEM_CHARS = 300
+CLAIM_REJECTION_ORIGINATING_SPAN_INVALID = "originating_span_invalid"
+CLAIM_REJECTION_LEXICAL_EXPANSION = "lexical_expansion"
+CORRECTION_FEEDBACK_OMITTED_HEADING = (
+    "The completeness assessor reported that these Witness assertions may have been "
+    "omitted. Extract one only if the Witness answer materially states it, and restate "
+    "it with the Witness answer's own words:"
+)
+CORRECTION_FEEDBACK_EXPANSION_HEADING = (
+    "A deterministic check dropped claims whose claim_text used words that do not "
+    "appear in the Witness answer. Restate those assertions using the Witness "
+    "answer's own word forms instead of these words:"
+)
+CORRECTION_FEEDBACK_ORIGIN_NOTE = (
+    "claim(s) were dropped because extracted_from_sentence was not a verbatim "
+    "contiguous span of the Witness answer. Copy the span exactly."
+)
+CORRECTION_FEEDBACK_UNFAITHFUL_HEADING = (
+    "The faithfulness assessor flagged these earlier claims as altered or invented. "
+    "Do not repeat them; restate only what the Witness answer says:"
+)
 
 # Controlled Final Ruling when claim extraction fails and no validated claims remain.
 CLAIM_EXTRACTION_FAILURE_ANSWER = (
