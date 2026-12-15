@@ -325,6 +325,32 @@ def log_extraction_attempt_summary(
     _safe_call(_emit)
 
 
+def log_revision_attempt_summary(
+    *,
+    attempt: str,
+    factual_claim_count: int,
+    feedback_kind_counts: dict[str, int],
+) -> None:
+    """Counts only: no claim text, rationale, evidence or model-supplied identifiers.
+
+    ``feedback_kind_counts`` keys are the closed ``RevisionFeedbackKind`` values.
+    """
+
+    def _emit() -> None:
+        logger.info(
+            "revision_validation_attempt_summary",
+            correlation_id=_correlation_id.get(),
+            tribunal_result_id=_tribunal_result_id.get(),
+            stage="revision",
+            revision_attempt=attempt,
+            factual_claim_count=factual_claim_count,
+            feedback_count=sum(feedback_kind_counts.values()),
+            feedback_kind_counts=dict(feedback_kind_counts),
+        )
+
+    _safe_call(_emit)
+
+
 @contextmanager
 def correction_timer() -> Iterator[list[float]]:
     started = time.perf_counter()

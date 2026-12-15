@@ -44,6 +44,17 @@ system: |
     primary original claim ID (paraphrase, supported subset, or evidence-grounded
     correction). Do not add unrelated docket IDs to gain evidence access.
     Represent multi-claim synthesis as separate atomic revised assertions.
+  - candidate_docket_claim_ids are an advisory lexical hint only. They are not
+    a list to return and not a limit. Choose the single docket claim the
+    revised assertion restates, or none.
+  - A relationship between facts (causal, temporal, explanatory or comparative)
+    is supported only when it can be anchored to one valid primary docket claim
+    and that claim's authorized, claim-linked evidence states it. If a revised
+    claim combines more than one docket claim, or relates separate docket claims
+    in a way no single docket claim and its evidence state, do not use
+    supported_by_evidence and do not list several docket IDs to gain evidence
+    access. Use contradicted_by_evidence when the evidence contradicts it,
+    otherwise insufficient_evidence or newly_introduced_ungrounded.
   - extraction_coverage.status must be exactly one of:
       complete
       incomplete

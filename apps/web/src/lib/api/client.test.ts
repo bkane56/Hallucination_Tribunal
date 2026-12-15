@@ -17,7 +17,7 @@ describe("api client", () => {
   it("calls health endpoint", async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
-      json: async () => ({ status: "ok", version: "2.0.1" }),
+      json: async () => ({ status: "ok", version: "2.0.2" }),
     } as Response);
 
     const result = await api.health();

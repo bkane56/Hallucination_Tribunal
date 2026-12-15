@@ -43,7 +43,7 @@ flowchart TD
 | Prosecutor | Model plus deterministic validation | Objects per claim using canonical objection types. An empty objection list is a valid completion |
 | Judge | Model plus mechanical gates | One verdict per docket claim from the five verdict labels. Claim IDs must belong to the docket (no silent remap). Citations must belong to authorized evidence |
 | Gates | Deterministic | Downgrade a verdict to Not Enough Evidence when retrieval failed or was empty, when evidence adequacy is not established, or when no valid authorized citation survives. A Contradicted verdict survives only with a valid authorized citation |
-| Revision | Model plus deterministic checks | Rewrites the answer using only evidence tied to existing docket claims, with a bounded evidence budget and one correction pass. Truncated evidence cannot establish support |
+| Revision | Model plus deterministic checks | Rewrites the answer using only evidence tied to existing docket claims, with a bounded evidence budget and one correction pass. Truncated evidence cannot establish support. The correction call receives typed validation records (failure kind plus the bounded revised assertion text) as code-authored guidance and a fenced untrusted list, at most 8 items of 300 characters, and never the assessor rationale; the validators are unchanged |
 | Revision validation | Model assessment plus deterministic checks | Failure produces a conservative Final Ruling that is not the unverified draft |
 | Scoring | Deterministic | Verdict distribution, legacy Claim Support Score, distribution-based overall verdict |
 
@@ -78,7 +78,7 @@ All claim-support metrics derive from one collection: the final, mechanically ga
 
 ## Versioning
 
-The application version (`2.0.1`) is defined once in `hallucination_tribunal.__version__` and must match `pyproject.toml`, the `uv.lock` project entry and `apps/web/package.json` (enforced by `tests/test_version_consistency.py`). It is independent of the scoring identifier (`legacy_v1_mean`), the aggregation identifier (`v2_distribution_aggregate_v1`) and evaluation fixture versions, which describe stored data semantics and do not change with a release.
+The application version (`2.0.2`) is defined once in `hallucination_tribunal.__version__` and must match `pyproject.toml`, the `uv.lock` project entry and `apps/web/package.json` (enforced by `tests/test_version_consistency.py`). It is independent of the scoring identifier (`legacy_v1_mean`), the aggregation identifier (`v2_distribution_aggregate_v1`) and evaluation fixture versions, which describe stored data semantics and do not change with a release.
 
 ## Production deployment
 
