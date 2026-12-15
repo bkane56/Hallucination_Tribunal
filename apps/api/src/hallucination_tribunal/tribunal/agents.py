@@ -675,7 +675,11 @@ async def revise_final_answer(
         "provider_retries": observed["provider_retries"],
         "provider_attempts": observed["provider_attempts"],
         "provider_sdk_retries": None,
-        "correction_attempts": max(0, outcome.generation_passes - 1),
+        # Shared budget is at most one (extractor XOR reviser). Count either kind
+        # without inventing reviser generation_passes for extractor corrections.
+        "correction_attempts": 1 if outcome.correction_kind is not None else 0,
+        "extractor_correction_attempts": outcome.extractor_correction_attempts,
+        "correction_kind": outcome.correction_kind,
         "generation_passes": outcome.generation_passes,
         "semantic_assessment_calls": outcome.semantic_assessment_calls,
         "authorized_chunk_ids": list(outcome.authorized_chunk_ids),

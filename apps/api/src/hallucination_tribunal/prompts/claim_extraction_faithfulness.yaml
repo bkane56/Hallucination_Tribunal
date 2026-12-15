@@ -28,7 +28,7 @@ system: |
   - Temporal relationships and qualifications must be preserved. Converting a
     historical assertion into a present-tense assertion can change factual
     meaning. If the Witness says "The group included Alice and Bob.",
-    "Alice was a member of the group." is a faithful extraction, while
+    "The group included Alice." is a faithful extraction, while
     "Alice is a member of the group." can be unfaithful.
 
   status must be exactly one of:

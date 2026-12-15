@@ -264,11 +264,12 @@ def test_revision_extraction_prompt_requires_atomic_decomposition():
     extraction = load_prompt("claim_extraction")["system"]
     faithfulness = load_prompt("claim_extraction_faithfulness")["system"]
     revision_assessment = load_prompt("revision_semantic_assessment")["system"]
-    assert "Alice was a member of the group." in extraction
+    assert "The group included Alice." in extraction
     assert "Alice is a member of the group." in extraction
-    assert "Alice was a member of the group." in faithfulness
+    assert "The group included Alice." in faithfulness
     assert "present-tense" in faithfulness
-    assert "Alice was a member of the group." in prompt
+    assert "The group included Alice." in prompt
+    assert "Lexical fidelity" in prompt
     assert "Alice is a member of the group." in revision_assessment
 
 

@@ -1,0 +1,236 @@
+{
+  "fixture_kind": "v2_0_2_production_revision_extraction_observed_facts",
+  "provenance": {
+    "source": "User-supplied /ask API JSON for production Tribunal result; copied exact fields; not a raw revision-model trace.",
+    "production_release": "v2.0.2",
+    "production_commit": "a6ef1f7d784798dceb12ac513a5b1c2e2642586c",
+    "observed_fields": "Question, Witness answer, original claim docket, Judge verdicts, revision evidence chunks, final failure, warning messages, and stage telemetry are directly taken from the supplied API JSON.",
+    "unavailable": [
+      "Initial Final Revision draft",
+      "Corrected Final Revision draft",
+      "Raw revised-claim extraction payloads for either attempt",
+      "Raw semantic assessment payloads (neither revision attempt reached semantic assessment)"
+    ],
+    "synthetic_model_outputs": "None included. Regression test model outputs must be separately marked synthetic, not presented as production captures.",
+    "sanitization": "Subset of original JSON, omits all unrelated evidence chunks, retrieval traces, model-generated assessment IDs from rejected claims, and complete evidence catalog; original public music-document text is retained only for the three authorized revision chunks."
+  },
+  "tribunal_result_id": "a1198e48-35a3-495d-a6ed-cb8bc328d56f",
+  "correlation_id": "82ea3b6d-9979-42fc-b6e9-a42d717c73ee",
+  "created_at": "2026-12-15T17:01:38.438854",
+  "question": "According to Pink_Floyd.pdf, what role did Syd Barrett play in Pink Floyd's early history? Support your answer with citations from the document.",
+  "document_scope": "unrestricted_all_documents",
+  "witness_answer": {
+    "answer_text": "Syd Barrett played a key role in Pink Floyd's early history as a founding member and the creator of the band's name. He was responsible for naming the band, which was inspired by the names of two blues musicians, Pink Anderson and Floyd Council. This occurred while the band was formerly known as the Tea Set and had to rebrand due to another band using that name. By 1966, Barrett was also central to the band's sound, contributing significantly with his innovative guitar playing and experimentation with musical effects.",
+    "citations": [
+      {
+        "document_name": "Pink_Floyd.pdf",
+        "page_number": 3,
+        "section_title": null,
+        "chunk_id": "bdca6ea0-c019-4e80-8406-2f079a5258b6"
+      },
+      {
+        "document_name": "Pink_Floyd.pdf",
+        "page_number": 19,
+        "section_title": null,
+        "chunk_id": "973942ce-20b1-4f5a-8d6d-66c4307a4426"
+      }
+    ],
+    "uncertainty_notes": null
+  },
+  "original_docket_claims": [
+    {
+      "claim_id": "66d4eeab-7e86-4f53-8662-4dc50704d473",
+      "claim_text": "Syd Barrett played a key role in Pink Floyd's early history as a founding member and the creator of the band's name.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "Syd Barrett played a key role in Pink Floyd's early history as a founding member and the creator of the band's name."
+    },
+    {
+      "claim_id": "71b999df-8e51-4bf4-b0dc-d2fdf11f0fd6",
+      "claim_text": "Syd Barrett was responsible for naming the band Pink Floyd.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "He was responsible for naming the band, which was inspired by the names of two blues musicians, Pink Anderson and Floyd Council."
+    },
+    {
+      "claim_id": "be856ce7-8322-4105-a3a2-590ef77e6c46",
+      "claim_text": "The band was formerly known as the Tea Set.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "This occurred while the band was formerly known as the Tea Set and had to rebrand due to another band using that name."
+    },
+    {
+      "claim_id": "ed50ac4e-2f67-4d14-97d5-485bfa3f449b",
+      "claim_text": "By 1966, Barrett was central to Pink Floyd's sound.",
+      "claim_type": "factual",
+      "extracted_from_sentence": "By 1966, Barrett was also central to the band's sound, contributing significantly with his innovative guitar playing and experimentation with musical effects."
+    }
+  ],
+  "judge_verdicts": [
+    {
+      "claim_id": "66d4eeab-7e86-4f53-8662-4dc50704d473",
+      "verdict": "Supported",
+      "confidence": 0.9,
+      "explanation": "The evidence clearly indicates that Syd Barrett was a founding member of Pink Floyd and played a significant role in its early history, including naming the band. Specifically, the information from chunk_id bdca6ea0-c019-4e80-8406-2f079a5258b6 supports this claim.",
+      "supporting_sources": [
+        "bdca6ea0-c019-4e80-8406-2f079a5258b6"
+      ],
+      "recommended_revision": null,
+      "evidence_adequacy": "adequate_examined"
+    },
+    {
+      "claim_id": "71b999df-8e51-4bf4-b0dc-d2fdf11f0fd6",
+      "verdict": "Partially Supported",
+      "confidence": 0.75,
+      "explanation": "The evidence supports that Barrett was involved in naming the band and that it was inspired by blues musicians, but does not confirm that he was solely responsible for the name, leaving open the possibility that others contributed as well. The reference in chunk_id bdca6ea0-c019-4e80-8406-2f079a5258b6 indicates his significant role but lacks explicit exclusivity.",
+      "supporting_sources": [
+        "bdca6ea0-c019-4e80-8406-2f079a5258b6"
+      ],
+      "recommended_revision": "Clarify whether Barrett was solely responsible for naming the band or if others were involved.",
+      "evidence_adequacy": "adequate_examined"
+    },
+    {
+      "claim_id": "be856ce7-8322-4105-a3a2-590ef77e6c46",
+      "verdict": "Supported",
+      "confidence": 0.85,
+      "explanation": "The evidence clearly states that the band was formerly known as the Tea Set, as noted in chunk_id b9d711ba-5e65-404a-a58f-80b76c04378a and corroborated by other sources.",
+      "supporting_sources": [
+        "b9d711ba-5e65-404a-a58f-80b76c04378a"
+      ],
+      "recommended_revision": null,
+      "evidence_adequacy": "adequate_examined"
+    },
+    {
+      "claim_id": "ed50ac4e-2f67-4d14-97d5-485bfa3f449b",
+      "verdict": "Partially Supported",
+      "confidence": 0.7,
+      "explanation": "The evidence demonstrates that Barrett contributed significantly to the band's sound with his innovative guitar playing and experimentation, but it does not directly establish that he was 'central' to the sound by 1966 in an exclusive sense. While the evidence supports his significant contributions, it might be interpreted as broader than the 'central' claim without additional context.",
+      "supporting_sources": [
+        "973942ce-20b1-4f5a-8d6d-66c4307a4426"
+      ],
+      "recommended_revision": "Specify what is meant by 'central to the sound' and provide additional context or evidence.",
+      "evidence_adequacy": "adequate_examined"
+    }
+  ],
+  "revision_authorized_evidence_chunks": [
+    {
+      "chunk_id": "bdca6ea0-c019-4e80-8406-2f079a5258b6",
+      "document_id": "d66d7c71-487a-4cd4-8815-371899c9dca3",
+      "filename": "Pink_Floyd.pdf",
+      "page_number": 3,
+      "text": "Pink Floyd in 1967. From left: Nick\nMason, Richard Wright, Roger Waters,\nSyd Barrett\nThe group, comprising Mason, Wright, Waters and Barrett,\nrebranded as the Pink Floyd Sound in late 1965.[23][24][25][26]\nBarrett purportedly created the name on the spur of the\nmoment when he discovered that another band, also called the\nTea Set, were to perform at one of their gigs.[27] The name\nwas derived from the given names of two blues musicians\nwhose Piedmont blues records Barrett had in his collection,\nPink Anderson and Floyd Council.[28]\nBy 1966, the group's repertoire consisted mainly of rhythm\nand blues songs. They had begun to receive paid bookings,\nincluding a performance at the Marquee Club in March 1966,\nwhere Peter Jenner, a lecturer at the London School of\nEconomics, noticed them. Jenner was impressed by the sonic\neffects Barrett and Wright created and, with his business partner and frie"
+    },
+    {
+      "chunk_id": "b9d711ba-5e65-404a-a58f-80b76c04378a",
+      "document_id": "d66d7c71-487a-4cd4-8815-371899c9dca3",
+      "filename": "Pink_Floyd.pdf",
+      "page_number": 30,
+      "text": "early years: how Syd Barrett & Co. got freaky\"\n(https://www.loudersound.com/features/pink-floyd-the-early-years). Classic Rock. Retrieved\n5 January 2025.\n26. \"Entertainment | Obituary: Syd Barrett\" (https://news.bbc.co.uk/2/hi/entertainment/5169682.s\ntm). BBC News. 11 July 2006. Retrieved 5 January 2025.\n27. Povey 2008, pp. 18–19.\n28. Mason 2005, pp. 33–37: The origin of the band name Pink Floyd (primary source); Povey\n2008, pp. 18–19: The origin of the band name Pink Floyd (secondary source).\n29. Mason 2005, pp. 33–37: Jenner was impressed by Barrett and Wright; Schaffner 1991,\np. 17: Jenner and King became Pink Floyd's business managers.\n30. UK Consumer Price Index inflation figures from 1209–2024 based on data from \"Inflation\ncalculator\" (https://www.bankofengland.co.uk/monetary-policy/inflation/inflation-calculator).\nBank of England. London. 18 February 2026. Retrieved 1 April 2026."
+    },
+    {
+      "chunk_id": "973942ce-20b1-4f5a-8d6d-66c4307a4426",
+      "document_id": "d66d7c71-487a-4cd4-8815-371899c9dca3",
+      "filename": "Pink_Floyd.pdf",
+      "page_number": 19,
+      "text": "\"While Waters\nwas Floyd's\nlyricist and\nconceptualist,\nGilmour was the\nband's voice and\nits main\ninstrumental\nfocus.\"[322]\n— Alan di Perna, in\nGuitar World, May\n2006\nSyd Barrett and David Gilmour's guitar work in Pink Floyd has had a lasting\ninfluence. Barrett was an innovative guitarist, using extended techniques and\nexploring the musical and sonic possibilities of dissonance, distortion, feedback,\nthe echo machine, tapes and other effects; his experimentation was partly\ninspired by free improvisation guitarist Keith Rowe of the group AMM.[323][324]\nOne of Barrett's trademarks was playing his guitar through an old echo box while\nsliding a Zippo lighter up and down the fret-board.[325] He used Binson delay\nunits to achieve his trademark echo sounds.[326] Barrett's free-form sequences of\n\"sonic carpets\" pioneered a new way to play the rock guitar,[327] and guitarists\nsuch as Jimmy Page[328"
+    }
+  ],
+  "revision_evidence_chunk_ids": [
+    "bdca6ea0-c019-4e80-8406-2f079a5258b6",
+    "b9d711ba-5e65-404a-a58f-80b76c04378a",
+    "973942ce-20b1-4f5a-8d6d-66c4307a4426"
+  ],
+  "observed_outcome": {
+    "overall_verdict": "Partially Supported",
+    "claim_support_score": 0.8,
+    "claims_reviewed": 4,
+    "verdict_distribution": {
+      "Supported": 2,
+      "Partially Supported": 2,
+      "Unsupported": 0,
+      "Contradicted": 0,
+      "Not Enough Evidence": 0
+    },
+    "final_answer": "The Tribunal could not validate the revised answer after correction. No verified Final Ruling can be issued.",
+    "final_ruling_validation_status": "revision_validation_failed",
+    "revision_warnings": [
+      {
+        "code": "REVISION_INCOMPLETE_EXTRACTION",
+        "message": "Dropped claim whose extracted_from_sentence is not a valid bounded span in the source answer"
+      },
+      {
+        "code": "REVISION_INCOMPLETE_EXTRACTION",
+        "message": "Dropped claim whose extracted_from_sentence is not a valid bounded span in the source answer"
+      },
+      {
+        "code": "REVISION_INCOMPLETE_EXTRACTION",
+        "message": "Dropped claim whose extracted_from_sentence is not a valid bounded span in the source answer"
+      },
+      {
+        "code": "REVISION_INCOMPLETE_EXTRACTION",
+        "message": "Revised-answer extraction dropped claims failing originating-span / expansion filters; treating extraction as incomplete"
+      },
+      {
+        "code": "REVISION_EMPTY_EXTRACTION",
+        "message": "Empty or missing factual claim extraction for a nonempty revised answer; validation is inconclusive"
+      },
+      {
+        "code": "REVISION_NEW_CLAIM",
+        "message": "Dropped claim that introduces high-signal content absent from the source answer (expansion heuristic)"
+      },
+      {
+        "code": "REVISION_NEW_CLAIM",
+        "message": "Dropped claim that introduces high-signal content absent from the source answer (expansion heuristic)"
+      },
+      {
+        "code": "REVISION_VALIDATION_FALLBACK",
+        "message": "Final Revision validation failed after bounded correction. This is a revision validation failure, not genuine insufficient evidence."
+      }
+    ],
+    "initial_revision_extraction_rejected_origin_count": 3,
+    "correction_revision_extraction_rejected_expansion_count": 2,
+    "semantic_revision_assessment_calls": 0
+  },
+  "llm": {
+    "llm_provider": "openai",
+    "llm_model": "gpt-4o-mini",
+    "embedding_provider": "openai",
+    "embedding_model": "text-embedding-3-small"
+  },
+  "independent_retrieval": true,
+  "stage_telemetry": [
+    {
+      "stage": "retrieval",
+      "logical_llm_calls": 0,
+      "provider_retries": 0,
+      "correction_attempts": null
+    },
+    {
+      "stage": "witness",
+      "logical_llm_calls": 1,
+      "provider_retries": 0,
+      "correction_attempts": null
+    },
+    {
+      "stage": "claim_extraction",
+      "logical_llm_calls": 2,
+      "provider_retries": 0,
+      "correction_attempts": 0
+    },
+    {
+      "stage": "prosecutor",
+      "logical_llm_calls": 1,
+      "provider_retries": 0,
+      "correction_attempts": null
+    },
+    {
+      "stage": "judge",
+      "logical_llm_calls": 1,
+      "provider_retries": 0,
+      "correction_attempts": null
+    },
+    {
+      "stage": "revision",
+      "logical_llm_calls": 4,
+      "provider_retries": 0,
+      "correction_attempts": 1
+    }
+  ]
+}

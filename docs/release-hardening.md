@@ -304,3 +304,13 @@ Status: implemented on branch `fix/v2.0.2-final-revision`, created from `origin/
 - **Evidence:** the observed facts are a sanitized fixture with provenance. All model responses in tests are scripted and synthetic, and the tests reproduce failure conditions rather than replaying the incident. Separate cases cover a reviser-generated compound assertion that is split after feedback, an atomic assertion given several docket ids by a defective assessor (still rejected), no, unknown and duplicate primary ids, and an unsupported causal relationship that stays rejected.
 - **Red/green check:** `tests/test_revision_correction_prompt_behavior_v202.py` uses only interfaces present in V2.0.1. Run unchanged in an isolated V2.0.1 worktree (`bb61e21`) it fails by assertion (the correction prompt does not show the failing assertion); on V2.0.2 it passes.
 - **Version:** 2.0.2 (api package, lock project entry, web package, tests).
+
+## V2.0.3: Final Revision extraction correction patch
+
+Status: implemented on branch `fix/v2.0.3-revision-extraction`, created from `origin/main` at `a6ef1f7` (V2.0.2). Not committed, pushed, tagged or deployed pending owner review.
+
+- **Trigger:** V2.0.2 production result `a1198e48-35a3-495d-a6ed-cb8bc328d56f` failed Final Revision extraction (originating-span then lexical-expansion) and never reached semantic assessment.
+- **Root cause (confirmed):** correction went to the reviser with generic extraction_incomplete guidance; the revision extraction prompt lacked lexical fidelity; there was no extractor-directed correction.
+- **Fix:** shared correction budget (extractor XOR reviser), prompt alignment, counts-only revision extraction telemetry. Validators unchanged. No span-to-claim substitution.
+- **Red/green:** `tests/test_revision_extraction_prompt_behavior_v203.py` fails on `a6ef1f7` and passes on V2.0.3.
+- **Version:** 2.0.3 (api package, lock project entry, web package, tests).

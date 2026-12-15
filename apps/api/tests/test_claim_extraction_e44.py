@@ -778,10 +778,10 @@ async def test_revision_extraction_uses_same_origin_rules():
             ]
         }
 
-    claims = await extract_claims_from_revised_answer(
+    claims = (await extract_claims_from_revised_answer(
         LYNYRD_ANSWER,
         call_llm=call_llm,
-    )
+    )).claims
     assert claims == []
 
     async def valid_short_name(prompt_name, user_content, schema):
@@ -796,10 +796,10 @@ async def test_revision_extraction_uses_same_origin_rules():
             ]
         }
 
-    kept = await extract_claims_from_revised_answer(
+    kept = (await extract_claims_from_revised_answer(
         LYNYRD_ANSWER,
         call_llm=valid_short_name,
-    )
+    )).claims
     assert [claim.extracted_from_sentence for claim in kept] == ["Ed King"]
 
 
